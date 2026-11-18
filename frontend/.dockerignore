@@ -1,0 +1,13 @@
+node_modules
+.next
+.vite
+.git
+.mcp.json
+Dockerfile
+.dockerignore
+npm-debug.log*
+
+**/*.bak*
+**/*.backup*
+**/.secret_key
+**/.env*
