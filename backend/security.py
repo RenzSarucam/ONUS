@@ -106,10 +106,12 @@ def issue_otp(email: str, r: Optional[_redis.Redis] = None) -> str:
     r = r or get_redis()
     code = generate_otp()
     key = _otp_key(email)
-    r.delete(key)  # invalidate previous active OTP
-    r.hset(key, mapping={"hash": _hash_code(code), "attempts": "0"})
-    r.expire(key, settings.OTP_TTL_SECONDS)
-    r.setex(_cooldown_key(email), settings.OTP_RESEND_COOLDOWN_SECONDS, "1")
+    with r.pipeline(transaction=True) as pipe:
+        pipe.delete(key)
+        pipe.hset(key, mapping={"hash": _hash_code(code), "attempts": "0"})
+        pipe.expire(key, settings.OTP_TTL_SECONDS)
+        pipe.set(_cooldown_key(email), "1", ex=settings.OTP_RESEND_COOLDOWN_SECONDS)
+        pipe.execute()
     return code
 
 
@@ -139,22 +141,23 @@ def verify_otp(email: str, code: str, r: Optional[_redis.Redis] = None) -> str:
     past OTP_MAX_ATTEMPTS the code is burned and OTP_TOO_MANY is returned."""
     r = r or get_redis()
     key = _otp_key(email)
-    data = r.hgetall(key)
-    if not data:
-        return OTP_EXPIRED
-    attempts = int(data.get("attempts", "0"))
-    if attempts >= settings.OTP_MAX_ATTEMPTS:
-        r.delete(key)
-        return OTP_TOO_MANY
-    if hmac.compare_digest(data.get("hash", ""), _hash_code(code)):
-        r.delete(key)
-        return OTP_OK
-    attempts += 1
-    if attempts >= settings.OTP_MAX_ATTEMPTS:
-        r.delete(key)
-        return OTP_TOO_MANY
-    r.hset(key, "attempts", str(attempts))
-    return OTP_INCORRECT
+    def consume(pipe):
+        data = pipe.hgetall(key)
+        pipe.multi()
+        if not data:
+            return OTP_EXPIRED
+        attempts = int(data.get("attempts", "0"))
+        if attempts < settings.OTP_MAX_ATTEMPTS and hmac.compare_digest(data["hash"], _hash_code(code)):
+            pipe.delete(key)
+            return OTP_OK
+        if attempts + 1 >= settings.OTP_MAX_ATTEMPTS:
+            pipe.delete(key)
+            return OTP_TOO_MANY
+        pipe.hincrby(key, "attempts", 1)
+        return OTP_INCORRECT
+
+    # Retry against the current value if another check, resend, or expiry wins.
+    return r.transaction(consume, key, value_from_callable=True)
 
 
 # ── Rate limiting (fixed-window counters in Redis) ───────────────────────────

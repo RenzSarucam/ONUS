@@ -175,3 +175,54 @@ def test_worker_registration_and_report_session_isolation(monkeypatch):
         assert response.headers["content-type"] == "application/pdf"
         destroy_session(tokens[0])
         assert client.get(path).status_code == 401
+
+
+@pytest.mark.skipif(os.environ.get("ONUS_DISPOSABLE_DB_TEST") != "1", reason="requires disposable services")
+def test_operator_login_otp_and_logout(monkeypatch):
+    from fastapi.testclient import TestClient
+    from main import app
+    from routers import auth
+
+    email = f"operator-{uuid4().hex}@example.com"
+    credentials = {"email": email, "password": uuid4().hex + "9A"}
+    delivered = {}
+    monkeypatch.setattr(settings, "OPERATOR_EMAILS", email)
+    monkeypatch.setattr(auth, "send_otp_email", lambda address, code: delivered.update({address: code}))
+    with TestClient(app, base_url="https://localhost") as client:
+        assert client.post("/api/auth/signup", json=credentials).status_code == 201
+        proof = {"email": email, "code": delivered[email]}
+        verified = client.post("/api/auth/verify-otp", json=proof)
+        assert verified.status_code == 200 and verified.json()["email_verified"]
+        assert "httponly" in verified.headers["set-cookie"].lower()
+        assert client.post("/api/auth/verify-otp", json=proof).status_code == 400
+        assert client.post("/api/auth/logout").status_code == 200
+        assert client.get("/api/auth/me").status_code == 401
+        assert client.post("/api/auth/login", json={**credentials, "password": "incorrect"}).status_code == 401
+        assert client.post("/api/auth/login", json=credentials).status_code == 200
+        assert client.get("/api/auth/me").json()["email"] == email
+
+
+@pytest.mark.skipif(os.environ.get("ONUS_DISPOSABLE_DB_TEST") != "1", reason="requires disposable services")
+def test_concurrent_otp_consumption_and_attempt_limit(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    import security
+
+    email = f"{uuid4().hex}@fixture.invalid"
+    def submit(code):
+        barrier.wait(timeout=10)
+        return security.verify_otp(email, code)
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        code = security.issue_otp(email)
+        barrier = Barrier(6)
+        results = list(pool.map(submit, [code] * 6))
+        assert results.count(security.OTP_OK) == 1
+        assert results.count(security.OTP_EXPIRED) == 5
+        monkeypatch.setattr(settings, "OTP_MAX_ATTEMPTS", 3)
+        security.issue_otp(email)
+        barrier = Barrier(6)
+        results = list(pool.map(submit, ["invalid"] * 6))
+        assert results.count(security.OTP_INCORRECT) == 2
+        assert results.count(security.OTP_TOO_MANY) == 1
+        assert results.count(security.OTP_EXPIRED) == 3
