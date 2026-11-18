@@ -1,0 +1,17 @@
+services:
+  offline-tests:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp:size=192m]
+    cpus: 2
+    mem_limit: 768m
+    pids_limit: 128
+    environment:
+      SECRET_KEY: ${SECRET_KEY:?Supply an ephemeral QA secret}
+      DATABASE_URL: ${DATABASE_URL:?Supply an ephemeral QA connection string}
+      OPERATOR_EMAILS: operator@fixture.invalid

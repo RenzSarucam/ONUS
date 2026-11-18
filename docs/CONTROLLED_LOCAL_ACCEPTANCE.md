@@ -1,0 +1,37 @@
+﻿# Controlled local acceptance
+
+A reviewer can exercise this plan on disposable synthetic data. Live acceptance is pending. Obtain operator approval before starting or recreating services, applying mounted changes, changing credentials or running a lab job.
+
+## Release candidate and isolation
+
+1. Record the base commit, dirty source inventory, patch digest, tested image IDs, mount hashes, effective overlay order, volume IDs, published ports and available space in a restricted evidence directory. Separate private values from the review bundle.
+2. Query scan counts grouped by status in a read-only database transaction. Ask each expected Celery worker for active, reserved and scheduled task counts. Count unacknowledged and waiting broker work, including delayed jobs. A missing worker response or inaccessible queue leaves the gate pending. Repeat immediately before cutover after suspending submissions and scheduling.
+3. Back up operational data in an approved window. Preserve database roles securely and produce a custom-format database dump. Record hashes, restrict access, then restore to a distinct database with separate credentials. Compare migration revision, owners, scan and report counts, representative report hashes and login/report retrieval. Record restore duration and free space. Stop if any comparison fails.
+4. Assemble the candidate in a separate directory. For the clean-history review branch, guarded transport and router changes are already in the tree. For the original private checkout, apply the matching patch to the isolated copy. Build API and worker from the same reviewed source. Check the API's image-baked transport and the worker's mounted or baked transport independently. Render the exact Compose file list, name a separate project, use fresh volumes and unused loopback ports, and inspect resolved mounts, networks and secrets for references to operational resources. Ensure only the worker can reach the lab target and only required services can reach the database and broker. Check disk capacity before image builds.
+5. Start only the approved named services in the disposable project. Verify migration revision, PostgreSQL authentication, Redis anonymous denial and authenticated access, worker UID and limits, ZAP API denial, and absence of externally bound ports. Inject two synthetic operators via the approved sign-in flow. Check OTP delivery, session cookies, ownership isolation and report authorization end to end.
+6. For credential rehearsal use a restricted administrative connection, a generated replacement and independently recoverable prior secret. Rotate the synthetic database role and update both application clients and backup tooling together. From fresh connections verify the new credential succeeds and the former credential fails. Reverse this procedure on the disposable role and repeat both checks. Apply to operational roles only after separate approval.
+7. Run the checks below. Preserve sanitized outcomes, timings and test inputs. Stop on unexpected egress, foreign-owner access, a silent module omission or a success status after failure.
+
+## Eight-module acceptance matrix
+
+For offline cases, inject fixture results, intercept DNS and transport, and fail the test on unexpected subprocess creation. For an approved local job, capture module selection, state transitions and report coverage. The candidate checks scope on every dispatch. Its headers-only execution gate has no runtime override.
+
+| Registered module | Offline input and assertion | Approved isolated lab expectation |
+| --- | --- | --- |
+| Headers | Mock normal, foreign-origin redirect, revoked approval and TLS failures. Verify only authorized sends and accurate outcomes. | Quick can execute headers against the exact configured fixture. Reconcile findings with a known static response. |
+| TLS | Feed synthetic certificate metadata and a timeout to parser/status fixtures. | Quick selects TLS. Expect skipped with a reason and zero tool starts. |
+| Tech fingerprint | Use canned product metadata and empty output. Check selected mode and visibility. | Quick selects fingerprinting. Expect skipped with a reason and zero tool starts. |
+| Recon | Feed a synthetic inventory and partial result. Preserve incomplete coverage. | Absent from Quick. A worker fixture for an otherwise eligible Full job must skip before dispatch. |
+| Web scan | Use an empty synthetic result and a failed result. Distinguish failure from zero findings. | Absent from Quick. Verify denial with the worker fixture and no ZAP access. |
+| OWASP | Use a synthetic finding and skipped module envelope. Preserve status and provenance. | Absent from Quick. Verify denial before DNS or tool invocation. |
+| Nuclei | Feed duplicate synthetic records and a failed result. Check deduplication and terminal status independently. | Absent from Quick. Verify denial before tool invocation. |
+| Enumeration | Feed a missing-input error, cancellation and synthetic output. Preserve error and cancellation. | Absent from Quick. Verify denial before tool invocation. |
+
+Check all eight registrations separately from execution. The five Full-only modules have no active lab acceptance step in this profile. Keep seven refusals in place until each module has independently reviewed containment and a separate acceptance decision.
+
+## Acceptance and recovery decision
+
+- Submit one authorized Quick job in the disposable stack. Confirm headers coverage and two visible skips, cancellation behavior, bounded timeout, progress polling, persisted findings, repeat-finalization idempotency, PDF retrieval and analysis provenance. Compare report scores to independently rated fixtures. Verify a second user cannot discover or retrieve the first user's work.
+- Capture counts and report hashes before and after a disposable service recreation. Check worker health, queue recovery and report retrieval. Confirm storage and resource ceilings under representative benign load.
+- A failed check stops promotion. For an approved operational rollback, suspend new submissions, drain or account for in-flight jobs, and reinstate captured image IDs, bind-mounted source revisions, overlay order and compatible secrets as one release. Keep existing volumes. Preserve the additive nullable migration unless a separate restore or downgrade is approved. Verify login, queue state, scan counts, representative PDFs and loopback bindings before reopening submissions.
+- Production credential changes, database restoration and service interruption each require operator approval. Local acceptance and independent review precede a separate internal or public deployment decision.
