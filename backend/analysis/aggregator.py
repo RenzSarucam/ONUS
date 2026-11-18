@@ -76,7 +76,7 @@ def _owasp_category(finding_type: str) -> str:
     return ''
 
 
-def _http_fingerprint(f: dict) -> Optional[Tuple[str, int, int]]:
+def _http_fingerprint(f: dict) -> Optional[Tuple[str, str, int, int]]:
     """
     (finding_type, status_code, size_bucket) for findings carrying
     http_status/http_size (set directly on the finding dict by
@@ -89,7 +89,7 @@ def _http_fingerprint(f: dict) -> Optional[Tuple[str, int, int]]:
     if status is None or size is None:
         return None
     bucket = round(size / 100) * 100
-    return (f.get('type', ''), status, bucket)
+    return (f.get('target', ''), f.get('type', ''), status, bucket)
 
 
 def _collapse_response_fingerprints(findings: List[dict]) -> List[dict]:
@@ -100,7 +100,7 @@ def _collapse_response_fingerprints(findings: List[dict]) -> List[dict]:
     enumeration.py's own baseline filtering, since any module could in
     principle produce a flood.
     """
-    groups: Dict[Tuple[str, int, int], List[dict]] = {}
+    groups: Dict[Tuple[str, str, int, int], List[dict]] = {}
     ungrouped: List[dict] = []
 
     for f in findings:
@@ -111,7 +111,7 @@ def _collapse_response_fingerprints(findings: List[dict]) -> List[dict]:
         groups.setdefault(fp, []).append(f)
 
     result = list(ungrouped)
-    for (_, status, _bucket), members in groups.items():
+    for (_, _, status, _bucket), members in groups.items():
         if len(members) <= _FINGERPRINT_COLLAPSE_THRESHOLD:
             result.extend(members)
             continue
@@ -197,14 +197,14 @@ def aggregate(module_results: List[dict]) -> dict:
     logger.info("aggregator: %d raw findings from %d modules",
                 len(flat), len(module_results))
 
-    # 2. Deduplicate on (type, evidence[:100])
+    # 2. Merge exact evidence for the same target and finding type.
     #    When the same vuln is found by multiple modules, merge their
     #    names into found_by and keep the higher-severity instance.
     seen: dict = {}    # key -> index in `merged`
     merged: List[dict] = []
 
     for f in flat:
-        key = (f.get('type', ''), f.get('evidence', '')[:100])
+        key = (f.get('target', ''), f.get('type', ''), f.get('evidence', ''))
         if key in seen:
             existing = merged[seen[key]]
             # Merge found_by lists
@@ -218,7 +218,9 @@ def aggregate(module_results: List[dict]) -> dict:
         else:
             entry = dict(f)
             # Guarantee found_by is always a list
-            if not isinstance(entry.get('found_by'), list):
+            if isinstance(entry.get('found_by'), list):
+                entry['found_by'] = list(entry['found_by'])
+            else:
                 entry['found_by'] = [entry.get('module', 'unknown')]
             seen[key] = len(merged)
             merged.append(entry)
