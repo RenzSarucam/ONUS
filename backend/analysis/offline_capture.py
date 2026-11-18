@@ -1,10 +1,11 @@
 """Analyze a bounded operator-supplied capture without opening a connection."""
 import argparse
-from datetime import datetime
+from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
 import re
+import ssl
 import sys
 
 from target_policy import can_start_scan
@@ -99,6 +100,33 @@ def analyze(raw, host, registry):
         raise PermissionError("Target approval changed during analysis")
     return {"source": "operator_supplied_capture", "host": host, "observed_at": observed.isoformat(),
             "sha256": hashlib.sha256(raw).hexdigest(), "module_results": results}
+
+
+def analyze_tls_session(session, host, registry):
+    """Read an already negotiated, verifying client MemoryBIO session; perform no I/O."""
+    if not isinstance(session, ssl.SSLObject) or session.server_side or session.server_hostname != host:
+        raise PermissionError("Expected a client memory session for the exact approved host")
+    if not can_start_scan(host, "quick", registry=registry):
+        raise PermissionError("No current Quick approval for host")
+    if session.context.verify_mode != ssl.CERT_REQUIRED or not session.context.check_hostname:
+        raise PermissionError("Certificate and hostname verification are required")
+    peer = session.getpeercert()
+    der = session.getpeercert(binary_form=True)
+    cipher = session.cipher()
+    if not peer or not der or not cipher:
+        raise ValueError("Missing negotiated peer evidence")
+
+    def timestamp(field):
+        return datetime.fromtimestamp(ssl.cert_time_to_seconds(peer[field]), timezone.utc).isoformat()
+
+    capture = {"host": host, "observed_at": datetime.now(timezone.utc).isoformat(),
+               "tls": {"protocol": session.version(), "not_before": timestamp("notBefore"),
+                       "not_after": timestamp("notAfter")}}
+    raw = json.dumps(capture, sort_keys=True, separators=(",", ":")).encode()
+    result = analyze(raw, host, registry)
+    result.update(source="client_memory_tls_session", observation=capture, cipher=cipher[0],
+                  certificate_sha256=hashlib.sha256(der).hexdigest())
+    return result
 
 
 def main():
