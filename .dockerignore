@@ -52,3 +52,4 @@ patches/
 **/.pgpass
 **/*.pgpass
 docker-compose*.yml
+**/node_modules/

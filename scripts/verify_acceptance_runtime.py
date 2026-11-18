@@ -1,0 +1,68 @@
+"""Read-only verification of an approved running acceptance project."""
+import json
+import os
+import re
+import sys
+
+from check_acceptance import docker
+
+MEMBERS = {"dashboard": {"frontend", "backend"}, "database": {"postgres", "backend", "worker"},
+           "broker": {"redis", "backend", "worker"}, "mail": {"mail", "backend"},
+           "lab": {"juice-shop", "worker"}}
+
+
+def verify(project, networks, containers):
+    expected = {project + "_" + key for key in MEMBERS}
+    if {n["Name"] for n in networks} != expected:
+        raise ValueError("Unexpected project networks")
+    by_id = {c["Id"]: c for c in containers}
+    services = {}
+    for c in containers:
+        labels = c["Config"]["Labels"]
+        service = labels["com.docker.compose.service"]
+        if labels.get("com.docker.compose.project") != project or service in services:
+            raise ValueError("Foreign or duplicate container")
+        services[service] = c
+        if service == "migrate":
+            if c["State"]["Status"] != "exited" or c["State"]["ExitCode"] != 0:
+                raise ValueError("Migration did not finish successfully")
+            continue
+        permitted = {project + "_" + key for key, peers in MEMBERS.items() if service in peers}
+        if not c["State"]["Running"] or set(c["NetworkSettings"]["Networks"]) != permitted:
+            raise ValueError("Unexpected container connectivity")
+    if set(services) != set.union(*MEMBERS.values()) | {"migrate"}:
+        raise ValueError("Incomplete acceptance stack")
+    for n in networks:
+        peers = set()
+        for identity in n["Containers"]:
+            if identity not in by_id:
+                raise ValueError("Foreign peer on acceptance network")
+            peers.add(by_id[identity]["Config"]["Labels"]["com.docker.compose.service"])
+        if not n["Internal"] or peers != MEMBERS[n["Name"][len(project) + 1:]]:
+            raise ValueError("Unexpected live network peers")
+    mounts = [m for m in services["postgres"]["Mounts"] if m["Destination"] == "/var/lib/postgresql/data"]
+    if len(mounts) != 1 or mounts[0].get("Name") != project + "_pgdata":
+        raise ValueError("Unexpected PostgreSQL volume")
+
+
+def main():
+    project = os.environ.get("ONUS_ACCEPTANCE_PROJECT", "")
+    if not re.fullmatch(r"onus-acceptance-[a-z0-9][a-z0-9-]{0,42}", project):
+        raise ValueError("Set the approved isolated project")
+    context = json.loads(docker("context", "inspect", docker("context", "show")))[0]
+    if os.environ.get("DOCKER_HOST") or not context["Endpoints"]["docker"]["Host"].startswith(("unix:///", "npipe:////./pipe/")):
+        raise ValueError("Use a local Docker context")
+    label = "label=com.docker.compose.project=" + project
+    ids = docker("ps", "-aq", "--filter", label).splitlines()
+    nets = docker("network", "ls", "-q", "--filter", label).splitlines()
+    if len(ids) != 8 or len(nets) != 5:
+        raise ValueError("Expected eight project containers and five networks")
+    verify(project, json.loads(docker("network", "inspect", *nets)), json.loads(docker("inspect", *ids)))
+    print("PASS project identity, migration exit, network memberships and database mount")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, KeyError, RuntimeError) as error:
+        sys.exit(str(error))

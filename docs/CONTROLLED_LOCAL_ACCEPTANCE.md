@@ -82,3 +82,61 @@ For TLS verification with independently generated evidence, run `python -m unitt
 | FFUF | Denial only | No verified destination pinning for every request or bounded child-process termination |
 | Web Scan | Denial only | No verified isolation of ZAP, browser subrequests, crawler redirects and tool subprocesses from control services |
 | Security Headers | Guarded handler and prior synthetic findings tests | Only enabled network collector; live local acceptance pending |
+
+## Evidence supplements and acceptance commands
+
+From a verified operator session, the report dashboard accepts one explicitly selected JSON capture up to 16 KiB. The scan must belong to the caller, carry authorization, and its exact domain must have both Quick permission and `"allow_evidence_import": true` in the server registry. Use only synthetic entries in fixtures. Leave the startup registry empty. The API accepts `PUT /api/scan/{scan_id}/evidence` with application/json. An identical byte stream returns the existing supplement. A different digest receives 409. Read the owner-scoped manifest with GET at the same path, or append `?pdf=true` for the supplement PDF. A missing section is skipped and yields partial import coverage. An invalid supplied section rejects the entire import. Live module states and scores are independent.
+
+Install fixture dependencies in an isolated directory using the candidate Python test requirements and `npm ci --prefix scripts/fixtures`. The browser fixtures also need Edge and the frontend packages from its package-lock file. Put OpenSSL on PATH. Run `python scripts/test_acceptance_offline.py`. The runner exercises an in-process PostgreSQL WASM database, real PDF extraction, mocked Edge interactions, topology mutations and scoring. It does not create Docker resources or contact the lab. Native PostgreSQL 16/psycopg and full Next/Mailpit acceptance are separate gates.
+
+### Prepare and build after capacity approval
+
+Use a dedicated PowerShell process rooted in the clean publication checkout. Choose a fresh project, for example `onus-acceptance-evidence-r1`. Set ONUS_ACCEPTANCE_PROJECT and ONUS_ACCEPTANCE_EMAIL to the selected project and a fresh synthetic operator at fixture.example. Set the four ONUS_ACCEPTANCE_ variables ADMIN_PASSWORD, DB_PASSWORD, REDIS_PASSWORD and SIGNING_KEY to separately generated random values of 32 bytes each, hex encoded. Keep them in the private process environment through rollback. Record six immutable local image references in APP_IMAGE, FRONT_IMAGE, PG_IMAGE, REDIS_IMAGE, MAIL_IMAGE and LAB_IMAGE with the same ONUS_ACCEPTANCE_ prefix. Do not print rendered secrets. Verify the review origin of all six images.
+
+Capture `docker info`, `docker system df`, host free space and Docker VM free space before building. Compare predicted peak layer/cache growth, synthetic DB/restore copies and rollback reserve to available host backing storage and the existing capacity threshold. Archive sizes and VM virtual free space alone cannot establish this. Supply reviewed digest-qualified base image refs in ONUS_PYTHON_BASE and ONUS_NODE_BASE. Resolve dependencies for the actual target Linux platform and record the apt snapshot, Python wheel hashes and npm lockfile before claiming byte-reproducibility. A host resolver failure blocks that claim. No builds have been authorized.
+
+```powershell
+$rev = git rev-parse HEAD
+docker build --pull=false --build-arg "PYTHON_BASE=$env:ONUS_PYTHON_BASE" --label "org.opencontainers.image.revision=$rev" -t "onus-review-api:$rev" -f backend/Dockerfile .
+if ($LASTEXITCODE) { throw 'API build failed' }
+docker build --pull=false --build-arg "NODE_BASE=$env:ONUS_NODE_BASE" --build-arg NEXT_INTERNAL_API_URL=http://backend:8000 --label "org.opencontainers.image.revision=$rev" -t "onus-review-web:$rev" -f frontend/Dockerfile frontend
+if ($LASTEXITCODE) { throw 'Frontend build failed' }
+$env:ONUS_ACCEPTANCE_APP_IMAGE = docker image inspect "onus-review-api:$rev" --format '{{.Id}}'
+$env:ONUS_ACCEPTANCE_FRONT_IMAGE = docker image inspect "onus-review-web:$rev" --format '{{.Id}}'
+python scripts/check_acceptance.py
+```
+
+Build instructions require separate approval for image acquisition and build-time dependency downloads. An approved build uses cached verified base images. The build can still access package repositories. GPU and external scanner images are unnecessary for these checks.
+
+### Proposed startup, verification and rollback
+
+Recheck empty project, labeled resources and free ports immediately before approval. Record the startup resource IDs for teardown. The following commands apply only to that newly created project. Each group has a separate approval boundary.
+
+```powershell
+$project = $env:ONUS_ACCEPTANCE_PROJECT
+if ($project -notmatch '^onus-acceptance-[a-z0-9][a-z0-9-]{0,42}$') { throw 'Invalid project' }
+python scripts/check_acceptance.py
+if ($LASTEXITCODE) { throw 'Preflight incomplete' }
+docker compose --env-file NUL -p $project -f compose.acceptance.yaml --profile lab up -d --no-build --pull never
+if ($LASTEXITCODE) { throw 'Inspect partial startup before proceeding' }
+python scripts/verify_acceptance_runtime.py
+if ($LASTEXITCODE) { throw 'Runtime topology mismatch' }
+```
+
+After separate approval to create synthetic account and mailbox state, run `node scripts/fixtures/browser-login.mjs --approved-disposable-login`. This requires the newly created project and checks port ownership first. It retrieves only a newly delivered message for the designated operator, checks cookie replay after logout and obtains a fresh session by signing in again. Every run requires a fresh account or disposable project. Sessions use fixed TTL. Redis-backed revocation, native ownership and idempotent import integration, queue transitions and restore still require service acceptance. The separate native fixture runner creates and stops its own no-port tmpfs services and needs its own approval:
+
+```powershell
+python scripts/test_postgres.py --app-image $env:ONUS_ACCEPTANCE_APP_IMAGE --postgres-image $env:ONUS_ACCEPTANCE_PG_IMAGE --redis-image $env:ONUS_ACCEPTANCE_REDIS_IMAGE
+```
+
+Review process-level control-service denial separately. The worker legitimately shares networks with the broker and DB. Network membership inspection cannot prove scanner egress denial on these networks. A Quick job targeting the exact local lab origin, cancellation, retry and recovery require a separately approved target, mode and traffic budget. No browser or fixture command above submits a scan.
+
+For a failed startup, first list the recorded project and compare its container IDs, volume and networks with the startup inventory. Confirm no unexpected jobs before stopping a worker. If the identity matches, the proposed rollback is:
+
+```powershell
+docker compose --env-file NUL -p $project -f compose.acceptance.yaml --profile lab ps -a
+docker compose --env-file NUL -p $project -f compose.acceptance.yaml --profile lab down
+docker volume inspect "${project}_pgdata" --format '{{.Name}}'
+```
+
+This preserves the new volume for review. Obtain separate approval to delete that volume after verifying its original ID/name, project label, zero mounts and retained evidence. Preserve existing volumes, operational images and backups. Stop before any shared-stack change or publication.

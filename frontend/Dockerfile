@@ -3,7 +3,8 @@
 # --frozen-lockfile would fail immediately since no pnpm lockfile exists.
 # Pulled from AWS's public ECR mirror of Docker Hub official images to avoid
 # Docker Hub's anonymous pull rate limit failing CI builds (identical image).
-FROM public.ecr.aws/docker/library/node:20-alpine AS builder
+ARG NODE_BASE=public.ecr.aws/docker/library/node:20-alpine
+FROM ${NODE_BASE} AS builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --maxsockets=3 --loglevel=http --prefer-offline --fetch-retries=5 --fetch-retry-mintimeout=10000 --fetch-retry-maxtimeout=120000 --fetch-timeout=300000 --no-audit --no-fund
@@ -19,7 +20,7 @@ ARG NEXT_INTERNAL_API_URL=http://backend:8000
 ENV NEXT_INTERNAL_API_URL=$NEXT_INTERNAL_API_URL
 RUN npm run build
 
-FROM public.ecr.aws/docker/library/node:20-alpine AS runner
+FROM ${NODE_BASE} AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
