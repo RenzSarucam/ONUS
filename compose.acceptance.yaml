@@ -1,0 +1,135 @@
+# Supply a fresh project name and fixture-only secrets for each acceptance window.
+name: ${ONUS_ACCEPTANCE_PROJECT:?choose a new isolated project name}
+
+x-app-env: &app-env
+  REQUIRE_AUTH: "true"
+  OPERATOR_EMAILS: ${ONUS_ACCEPTANCE_EMAIL:?set a synthetic operator email}
+  SECRET_KEY: ${ONUS_ACCEPTANCE_SIGNING_KEY:?generate an independent random signing key}
+  DATABASE_URL: postgresql://review:${ONUS_ACCEPTANCE_DB_PASSWORD:?generate a random hex password}@postgres/review
+  REDIS_URL: redis://:${ONUS_ACCEPTANCE_REDIS_PASSWORD:?generate a separate random hex password}@redis:6379/0
+  ONUS_LOCAL_LAB_JUICESHOP: "1"
+  ALLOWED_HOSTS: localhost,127.0.0.1,backend
+  CORS_ORIGINS: http://127.0.0.1:23000
+  APP_URL: http://127.0.0.1:23000
+  SESSION_COOKIE_NAME: onus_acceptance_session
+  EMAIL_BACKEND: smtp
+  SMTP_HOST: mail
+  SMTP_PORT: 1025
+  SMTP_STARTTLS: "false"
+
+x-app: &app
+  image: ${ONUS_ACCEPTANCE_APP_IMAGE:?select the same locally built candidate image for API and worker}
+  pull_policy: never
+  user: "1000:1000"
+  read_only: true
+  tmpfs: [/tmp:size=192m,mode=1777]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  cpus: 1
+  mem_limit: 768m
+  pids_limit: 128
+  environment: *app-env
+  configs:
+    - source: registry
+      target: /app/backend/approved_targets.json
+
+services:
+  postgres:
+    image: ${ONUS_ACCEPTANCE_PG_IMAGE:?select local PostgreSQL 16 image}
+    pull_policy: never
+    environment:
+      POSTGRES_DB: review
+      POSTGRES_USER: bootstrap
+      POSTGRES_PASSWORD: ${ONUS_ACCEPTANCE_ADMIN_PASSWORD:?generate a separate bootstrap password}
+      REVIEW_DB_PASSWORD: ${ONUS_ACCEPTANCE_DB_PASSWORD:?required}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    configs:
+      - source: init_review_role
+        target: /docker-entrypoint-initdb.d/10-review.sql
+    networks: [database]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, review, -d, review]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 128
+  redis:
+    image: ${ONUS_ACCEPTANCE_REDIS_IMAGE:?select local Redis 7 image}
+    pull_policy: never
+    environment:
+      REDISCLI_AUTH: ${ONUS_ACCEPTANCE_REDIS_PASSWORD:?required}
+    command: [sh, -ec, 'exec redis-server --save "" --appendonly no --requirepass "$$REDISCLI_AUTH"']
+    tmpfs: [/data:size=32m]
+    networks: [broker]
+    healthcheck:
+      test: [CMD-SHELL, 'redis-cli ping | grep -qx PONG']
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+  migrate:
+    <<: *app
+    working_dir: /app
+    command: [python, -m, alembic, upgrade, head]
+    networks: [database]
+    depends_on:
+      postgres: {condition: service_healthy}
+  backend:
+    <<: *app
+    command: [python, -m, uvicorn, main:app, --host, 0.0.0.0, --port, "8000"]
+    networks: [dashboard, database, broker, mail]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  worker:
+    <<: *app
+    command: [celery, -A, tasks.celery_app, worker, --concurrency=1, --prefetch-multiplier=1]
+    networks: [broker, database, lab]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  frontend:
+    image: ${ONUS_ACCEPTANCE_FRONT_IMAGE:?select locally built candidate frontend}
+    pull_policy: never
+    user: "1000:1000"
+    ports: ["127.0.0.1:23000:3000"]
+    networks: [dashboard]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 128
+  mail:
+    image: ${ONUS_ACCEPTANCE_MAIL_IMAGE:?select a reviewed local Mailpit image}
+    pull_policy: never
+    ports: ["127.0.0.1:23025:8025"]
+    networks: [mail]
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+  juice-shop:
+    image: ${ONUS_ACCEPTANCE_LAB_IMAGE:?select a reviewed local Juice Shop image}
+    pull_policy: never
+    environment: {PORT: "80"}
+    networks:
+      lab: {aliases: [juiceshop.test]}
+    profiles: [lab]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 128
+
+configs:
+  init_review_role:
+    file: ./scripts/init_acceptance_role.sql
+  registry:
+    file: ./backend/approved_targets.example.json
+volumes:
+  pgdata: {}
+networks:
+  dashboard: {internal: true}
+  database: {internal: true}
+  broker: {internal: true}
+  lab: {internal: true}
+  mail: {internal: true}

@@ -7,6 +7,33 @@ import subprocess
 import time
 
 
+def verify_restore(pg):
+    """Compare every application row and PDF byte on a separate synthetic database."""
+    base = ["docker", "exec", pg]
+    dump = subprocess.check_output([*base, "pg_dump", "-Fc", "-U", "review", "review"])
+    subprocess.run([*base, "createdb", "-U", "review", "restore_review"], check=True)
+    subprocess.run(["docker", "exec", "-i", pg, "pg_restore", "--exit-on-error", "--single-transaction",
+                    "-U", "review", "-d", "restore_review"], input=dump, check=True)
+
+    def query(database, sql):
+        return subprocess.check_output([*base, "psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-U", "review",
+                                        "-d", database, "-c", sql])
+
+    tables = "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename"
+    source_tables = query("review", tables)
+    if source_tables != query("restore_review", tables):
+        raise RuntimeError("Restored table inventory differs")
+    for table in source_tables.decode().splitlines():
+        ident = '"' + table.replace('"', '""') + '"'
+        sql = f'SELECT to_jsonb(t)::text COLLATE "C" FROM {ident} AS t ORDER BY 1'
+        if query("review", sql) != query("restore_review", sql):
+            raise RuntimeError(f"Restored rows differ in {table}")
+    count = int(query("restore_review", "SELECT count(*) FROM reports"))
+    if not count:
+        raise RuntimeError("Restore fixture contains no reports")
+    print(f"Restore verified: {len(source_tables.splitlines())} tables, {count} stored reports.", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app-image", default="onus-offline-review:local")
@@ -67,6 +94,7 @@ def main():
         subprocess.run([*app, "-m", "alembic", "upgrade", "head"], check=True, env=env)
         subprocess.run([*app, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                         "backend/tests/test_candidate_postgres.py"], check=True, env=env)
+        verify_restore(pg)
     finally:
         owned = [container for container in (worker, broker, pg) if container]
         subprocess.run(["docker", "stop", *owned], check=True, stdout=subprocess.DEVNULL)
