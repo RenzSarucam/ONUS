@@ -1,5 +1,6 @@
 services:
   offline-tests:
+    image: onus-offline-review:local
     build:
       context: .
       dockerfile: backend/Dockerfile

@@ -14,7 +14,7 @@ docker compose -f compose.yaml build offline-tests
 docker compose -f compose.yaml run --rm offline-tests
 ```
 
-The PostgreSQL integration case skips in this unit suite. For separate acceptance, migrate a new disposable database named `review` on loopback, supply its connection URL, set `ONUS_DISPOSABLE_DB_TEST=1`, and run `python -m pytest backend/tests/test_candidate_postgres.py` from the root with `PYTHONPATH=backend`. Use a separate network namespace and volumes. Operational database credentials and data are outside the test inputs.
+The offline suite skips the three disposable service tests. After building the offline image, make the PostgreSQL 16 Alpine and Redis 7 Alpine images available locally and run `python scripts/test_postgres.py`. It runs migrations, starts a non-root worker, exercises the application against fresh database and broker instances and cleans up only the containers it created. No operational credentials, published ports or existing volumes are required.
 
 ## Run the frontend checks
 

@@ -124,3 +124,54 @@ def test_challenge_lifecycle_and_concurrent_completion(approved_test_targets, mo
         assert verify.domain_has_valid_claim(db, request.domain, keys[0])
         repeat = verify.check_challenge(fresh.verification_id, db, db.get(User, owner_id))
         assert repeat.verified and repeat.claim_key is None
+
+
+@pytest.mark.skipif(os.environ.get("ONUS_DISPOSABLE_DB_TEST") != "1", reason="requires disposable services")
+def test_worker_registration_and_report_session_isolation(monkeypatch):
+    import time
+    from urllib.parse import urlsplit
+    import redis
+    from fastapi.testclient import TestClient
+    from main import app as api
+    from security import create_session, destroy_session
+    from tasks.base_task import SCAN_MODULE_IDS
+    from tasks.celery_app import app as celery
+
+    assert (make_url(settings.DATABASE_URL).host, make_url(settings.DATABASE_URL).database) == ("127.0.0.1", "review")
+    assert urlsplit(settings.REDIS_URL).hostname == "127.0.0.1"
+    with pytest.raises(redis.exceptions.AuthenticationError):
+        redis.Redis(host="127.0.0.1", socket_timeout=2).ping()
+    for _ in range(10):
+        replies = celery.control.inspect(timeout=1).registered()
+        if replies:
+            break
+        time.sleep(0.5)
+    assert replies and len(replies) == 1
+    registered = next(iter(replies.values()))
+    for module in SCAN_MODULE_IDS:
+        assert any(name.endswith(f".run_{module}") for name in registered)
+
+    with SessionLocal() as db:
+        owners = [User(email=f"{uuid4()}@fixture.invalid", email_verified=True) for _ in range(2)]
+        db.add_all(owners)
+        db.flush()
+        monkeypatch.setattr(settings, "OPERATOR_EMAILS", ",".join(user.email for user in owners))
+        scan = Scan(user_id=owners[0].id, domain="example.com", authorized=True, credentialed=False,
+                    scan_type="quick", status=ScanStatus.complete)
+        db.add(scan)
+        db.flush()
+        data = b"%PDF-1.4 synthetic access-control fixture"
+        db.add(Report(scan_id=scan.id, pdf_data=data))
+        db.commit()
+        tokens = [create_session(user.id) for user in owners]
+        path = f"/api/scan/{scan.id}/report"
+    with TestClient(api, base_url="http://localhost") as client:
+        assert client.get(path).status_code == 401
+        client.cookies.set(settings.SESSION_COOKIE_NAME, tokens[1])
+        assert client.get(path).status_code == 404
+        client.cookies.set(settings.SESSION_COOKIE_NAME, tokens[0])
+        response = client.get(path)
+        assert response.status_code == 200 and response.content == data
+        assert response.headers["content-type"] == "application/pdf"
+        destroy_session(tokens[0])
+        assert client.get(path).status_code == 401
