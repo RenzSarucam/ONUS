@@ -116,3 +116,23 @@ class WorkerScopeTests(unittest.TestCase):
                     {"host": self.host, "modes": ["quick"], **fields}
                 ]}))
                 self.assert_denied()
+
+
+    def test_restricted_task_entrypoints_store_skips_without_network_or_tools(self):
+        import importlib
+        self.scan.domain = "fixture.example"
+        self.scan.scan_type = "full"
+        self.registry.write_text(json.dumps({"targets": [{"host": self.scan.domain, "modes": ["full"]}]}))
+        for module in ("recon", "ssl_tls", "tech_fingerprint", "owasp", "nuclei", "enumeration", "webscan"):
+            adapter = importlib.import_module("tasks." + ("nuclei_scan" if module == "nuclei" else module))
+            with self.subTest(module=module), patch.object(adapter, "update_module_status") as status, patch(
+                "subprocess.Popen"
+            ) as process, patch("socket.getaddrinfo") as resolve, patch("socket.socket") as sock:
+                result = getattr(adapter, "run_" + module).run("fixture-job", self.scan.domain)
+                self.assertEqual(result["status"], "skipped")
+                self.assertEqual(result["findings"], [])
+                status.assert_called_once_with("fixture-job", module, "skipped")
+                self.tool.assert_not_called()
+                process.assert_not_called()
+                resolve.assert_not_called()
+                sock.assert_not_called()

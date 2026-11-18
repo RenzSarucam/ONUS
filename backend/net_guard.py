@@ -370,19 +370,12 @@ def guarded_request(
     kwargs["verify"] = True
     kwargs["allow_redirects"] = follow
 
-    own = session is None
-    sess = session or requests.Session()
-
-    if not isinstance(
-        sess.get_adapter("https://"),
-        _PinnedPoolAdapter,
-    ):
-        adapter = _PinnedPoolAdapter()
-
-        sess.mount("https://", adapter)
-        sess.mount("http://", adapter)
-
-    previous_trust_env = sess.trust_env
+    if session is not None or kwargs.get("auth") is not None or kwargs.get("cert") is not None:
+        raise SsrfBlocked("Custom sessions and credentials are unavailable on guarded requests")
+    sess = requests.Session()
+    adapter = _PinnedPoolAdapter()
+    sess.mount("https://", adapter)
+    sess.mount("http://", adapter)
     sess.trust_env = False
     sess.max_redirects = min(max_redirects, _MAX_REDIRECTS)
     token = _request_origin.set(origin)
@@ -396,9 +389,7 @@ def guarded_request(
 
     finally:
         _request_origin.reset(token)
-        sess.trust_env = previous_trust_env
-        if own:
-            sess.close()
+        sess.close()
 
 
 def guarded_get(

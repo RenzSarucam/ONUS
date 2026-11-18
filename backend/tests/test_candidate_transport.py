@@ -112,3 +112,13 @@ def test_local_tls_handshake_checks_the_original_name(tmp_path):
         finally:
             server.shutdown()
             thread.join()
+
+
+@pytest.mark.parametrize("option", ["session", "auth", "cert"])
+def test_guard_refuses_custom_transport_inputs(option):
+    with requests.Session() as session, net_guard.scan_transport_scope("fixture.example", "quick", lambda: True), patch(
+        "net_guard.can_start_scan", return_value=True
+    ), patch.object(HTTPAdapter, "send") as transport:
+        with pytest.raises(net_guard.SsrfBlocked):
+            net_guard.guarded_get("https://fixture.example/", **{option: session if option == "session" else "fixture"})
+        transport.assert_not_called()
