@@ -439,35 +439,14 @@ _TYPE_REMEDIATION = {
         "the header now appears.",
     ),
     'cors_wildcard': (
-        "The site's CORS (Cross-Origin Resource Sharing) configuration "
-        "allows `Access-Control-Allow-Origin: *`, meaning any website on the "
-        "internet can make browser-based requests to this site's API and "
-        "read the response.",
-        "1) Find where CORS is configured (application code or a middleware/"
-        "library setting, not usually the web server itself). 2) Replace the "
-        "wildcard `*` with an explicit list of the specific origins that "
-        "actually need access (your own frontend's domain, for example). "
-        "3) If truly any origin needs read access to this specific endpoint "
-        "(a public API), confirm no sensitive per-user data is returned by "
-        "it. 4) Restart the application and re-check the header with "
-        "`curl -I -H \"Origin: https://example.com\" <url>`.",
+        "The response allows cross-origin reads without credentials.",
+        "Confirm this resource is intended for public access. Restrict origins for private resources.",
     ),
     'cors_wildcard_with_credentials': (
-        "The site allows CORS requests from any origin (`Access-Control-"
-        "Allow-Origin: *`) *and* allows credentials (cookies/auth headers) to "
-        "be sent with those requests. This combination lets any other "
-        "website make authenticated requests to this site on a logged-in "
-        "visitor's behalf and read the response - a serious, directly "
-        "exploitable issue, not just a theoretical one.",
-        "1) Find where CORS is configured in your application. 2) Replace "
-        "the wildcard origin with an explicit list of trusted origins - "
-        "browsers reject wildcard-plus-credentials combinations from working "
-        "correctly anyway, so this is also likely a functional bug, not just "
-        "a security one. 3) For each trusted origin, reflect it back "
-        "specifically in `Access-Control-Allow-Origin` rather than using `*`. "
-        "4) Restart the application and re-test that only your intended "
-        "origins can make authenticated cross-origin requests.",
+        "Browsers reject credentialed cross-origin reads when the allowed origin is a wildcard.",
+        "Use an explicit trusted origin for credentialed reads. Public resources can use a wildcard without the credentials flag.",
     ),
+
     'server_version_exposed': (
         "The `Server` response header reveals the exact web server software "
         "and version running (e.g. \"Apache/2.4.41\"). This doesn't create a "

@@ -135,25 +135,17 @@ def _check_clickjacking(xfo: str, csp: str, domain: str) -> List[dict]:
 
 
 def _check_cors(acao: str, acac: str, domain: str) -> List[dict]:
-    """
-    Wildcard ACAO + credentials=true → High (serious misconfiguration).
-    Wildcard ACAO alone → Medium (common but worth noting).
-    """
-    if acao != '*':
+    """Record the observed sharing policy. Headers alone cannot establish sensitive data exposure."""
+    if acao.strip() != '*':
         return []
-    if acac.lower() == 'true':
-        return [normalize_finding(
-            module=MODULE, tool='headers', type_='cors_wildcard_with_credentials',
-            title='CORS wildcard with Access-Control-Allow-Credentials: true',
-            evidence='Any origin can make credentialed cross-origin requests - '
-                     'session tokens / cookies exposed to attacker-controlled sites',
-            severity='High', target=domain,
-        )]
+    credentials = acac.strip() == 'true'
     return [normalize_finding(
-        module=MODULE, tool='headers', type_='cors_wildcard',
-        title='CORS wildcard: Access-Control-Allow-Origin: *',
-        evidence='Any origin can read non-credentialed responses',
-        severity='Medium', target=domain,
+        module=MODULE, tool='headers',
+        type_='cors_wildcard_with_credentials' if credentials else 'cors_wildcard',
+        title='Wildcard CORS policy with credentials flag' if credentials else 'Wildcard CORS policy',
+        evidence='Access-Control-Allow-Origin: *; Access-Control-Allow-Credentials: true'
+                 if credentials else 'Access-Control-Allow-Origin: *',
+        severity='Informational', target=domain,
     )]
 
 
@@ -206,6 +198,8 @@ def _run_headers(scan_id: str, domain: str) -> List[dict]:
     scheme = "http" if domain == "juiceshop.test" else "https"
     resp = net_guard.guarded_get(f"{scheme}://{domain}", **_REQUEST_KWARGS)
     try:
+        if not 200 <= resp.status_code < 300:
+            raise requests.HTTPError(f"Origin returned HTTP {resp.status_code}")
         return _analyse_headers(resp, domain)
     finally:
         resp.close()
@@ -328,7 +322,7 @@ def scan_headers(scan_id: str, domain: str, auth: dict = None) -> dict:
         findings = _run_headers(scan_id, domain)
         return build_module_result(MODULE, findings, {}, status='success',
                                     duration_seconds=time.monotonic() - start)
-    except SoftTimeLimitExceeded:
+    except (SoftTimeLimitExceeded, requests.Timeout):
         logger.warning("headers hit its soft time limit for scan %s", scan_id)
         return build_module_result(MODULE, findings, {}, status='timeout',
                                     error='Module exceeded its soft time limit',

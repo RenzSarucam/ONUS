@@ -85,23 +85,29 @@ class TestHeadersSchema:
         assert weak[0]['severity'] == 'Low', \
             f"Expected Low, got {weak[0]['severity']}"
 
-    def test_cors_wildcard_alone_is_medium(self):
-        """Wildcard ACAO without credentials must be Medium, not High."""
+    @pytest.mark.parametrize("flag,expected", [("", "cors_wildcard"), ("true", "cors_wildcard_with_credentials")])
+    def test_wildcard_headers_only_report_observed_policy(self, flag, expected):
         from tasks.headers import _check_cors
-        findings = _check_cors('*', '', 'example.com')
-        assert findings
-        assert findings[0]['severity'] == 'Medium', \
-            f"Wildcard alone must be Medium, got {findings[0]['severity']}"
-        assert findings[0]['type'] == 'cors_wildcard'
+        finding, = _check_cors("*", flag, "example.com")
+        assert finding["type"] == expected
+        assert finding["severity"] == "Informational"
+        assert "Access-Control-Allow-Origin: *" in finding["evidence"]
 
-    def test_cors_wildcard_plus_credentials_is_high(self):
-        """Wildcard ACAO + credentials=true must be High."""
-        from tasks.headers import _check_cors
-        findings = _check_cors('*', 'true', 'example.com')
-        assert findings
-        assert findings[0]['severity'] == 'High', \
-            f"Wildcard + credentials must be High, got {findings[0]['severity']}"
-        assert findings[0]['type'] == 'cors_wildcard_with_credentials'
+    def test_transport_timeout_preserves_timeout_status(self):
+        import requests
+        from tasks.headers import scan_headers
+        with patch("tasks.headers.requests.get", side_effect=requests.ReadTimeout):
+            result = scan_headers(SCAN_ID, "example.com")
+        assert result["status"] == "timeout" and result["findings"] == []
+
+    def test_error_page_does_not_generate_application_findings(self):
+        from tasks.headers import scan_headers
+        response = _mock_resp({}, status=503)
+        with patch("tasks.headers.requests.get", return_value=response):
+            result = scan_headers(SCAN_ID, "example.com")
+        assert result["status"] == "failed"
+        assert result["findings"] == []
+        response.close.assert_called_once()
 
     def test_xfo_missing_but_csp_frame_ancestors_no_finding(self):
         """CSP frame-ancestors is sufficient - must not flag missing XFO."""
