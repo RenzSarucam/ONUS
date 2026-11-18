@@ -233,3 +233,49 @@ def test_concurrent_otp_consumption_and_attempt_limit(monkeypatch):
         assert results.count(security.OTP_INCORRECT) == 2
         assert results.count(security.OTP_TOO_MANY) == 1
         assert results.count(security.OTP_EXPIRED) == 3
+
+@pytest.mark.skipif(os.environ.get("ONUS_DISPOSABLE_DB_TEST") != "1", reason="requires disposable services")
+def test_imported_supplement_api(approved_test_targets, monkeypatch):
+    import json
+    from fastapi.testclient import TestClient
+    from main import app
+    from models import EvidenceSupplement
+    from security import create_session
+    import target_policy
+
+    url = make_url(settings.DATABASE_URL)
+    assert (url.host, url.database) == ("127.0.0.1", "review")
+    host = "fixture.example"
+    target_policy.TARGET_FILE.write_text(json.dumps({"targets": [
+        {"host": host, "modes": ["quick"], "allow_evidence_import": True}]}))
+    with SessionLocal() as db:
+        owners = [User(email=f"{uuid4()}@fixture.invalid", email_verified=True) for _ in range(2)]
+        db.add_all(owners)
+        db.flush()
+        scan = Scan(domain=host, authorized=True, user_id=owners[0].id, status=ScanStatus.failed,
+                    module_statuses={"ssl_tls": "skipped", "tech_fingerprint": "skipped"})
+        db.add(scan)
+        db.commit()
+        identity = scan.id
+        tokens = [create_session(user.id) for user in owners]
+        monkeypatch.setattr(settings, "OPERATOR_EMAILS", ",".join(user.email for user in owners))
+    path = f"/api/scan/{identity}/evidence"
+    capture = {"host": host, "headers": {"Server": "Caddy"}, "observed_at": "2026-01-01T00:00:00Z"}
+    with TestClient(app, base_url="https://localhost") as client:
+        assert client.put(path, json=capture).status_code == 401
+        client.cookies.set(settings.SESSION_COOKIE_NAME, tokens[1])
+        assert client.put(path, json=capture).status_code == client.get(path).status_code == 404
+        client.cookies.set(settings.SESSION_COOKIE_NAME, tokens[0])
+        assert client.put(path, json={**capture, "tls": {}}).status_code == 422
+        assert client.get(path).status_code == 404
+        assert client.put(path, json={**capture, "host": "other.example"}).status_code == 403
+        saved = client.put(path, json=capture)
+        assert saved.status_code == 200 and saved.json()["status"] == "partial"
+        assert saved.json() == client.put(path, json=capture).json() == client.get(path).json()
+        assert client.put(path, json={**capture, "headers": {}}).status_code == 409
+        assert client.get(path + "?pdf=true").content.startswith(b"%PDF")
+    with SessionLocal() as db:
+        assert db.query(EvidenceSupplement).filter_by(scan_id=identity).count() == 1
+        scan = db.get(Scan, identity)
+        assert scan.status == ScanStatus.failed and scan.module_statuses["ssl_tls"] == "skipped"
+        assert scan.raw_findings is None and scan.risk_score is None

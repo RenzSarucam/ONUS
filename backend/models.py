@@ -148,3 +148,10 @@ class DomainVerification(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
     verified_at = Column(DateTime, nullable=True)
     expires_at = Column(DateTime, nullable=True)         # verified_at + TTL
+
+class EvidenceSupplement(Base):
+    __tablename__ = "evidence_supplements"
+
+    scan_id = Column(UUID(as_uuid=True), ForeignKey("scans.id", ondelete="CASCADE"), primary_key=True)
+    manifest = Column(JSONB, nullable=False)
+    pdf_data = Column(LargeBinary, nullable=False)

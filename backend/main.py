@@ -4,6 +4,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import JSONResponse
 
 from config import settings, validate_startup_security, ensure_secret_key, is_production
+from routers.evidence import router as evidence_router
 from routers.scan import router as scan_router
 from routers.report import router as report_router
 from routers.verify import router as verify_router
@@ -49,3 +50,5 @@ app.include_router(scan_router)
 app.include_router(report_router)
 app.include_router(verify_router)
 app.include_router(auth_router)
+
+app.include_router(evidence_router)
