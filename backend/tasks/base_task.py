@@ -217,7 +217,7 @@ def terminal_module_status(envelope: dict) -> str:
     return status if status in ('skipped', 'timeout', 'partial') else 'failed'
 
 
-def update_module_status(scan_id: str, module_name: str, status: str) -> None:
+def update_module_status(scan_id: str, module_name: str, status: str, *, domain: str) -> None:
     """
     Write a single module's status update directly to the DB.
 
@@ -244,9 +244,11 @@ def update_module_status(scan_id: str, module_name: str, status: str) -> None:
             text(
                 "UPDATE scans SET module_statuses = "
                 "jsonb_set(coalesce(module_statuses, '{}'::jsonb), ARRAY[CAST(:module_name AS text)], to_jsonb(CAST(:status AS text))) "
-                "WHERE id = :scan_id AND status = 'running' AND module_statuses ? :module_name"
+                "WHERE id = :scan_id AND domain = :domain AND authorized IS TRUE AND status = 'running' "
+                "AND module_statuses ? :module_name "
+                "AND (:status = 'queued' OR module_statuses ->> :module_name IN ('queued', 'running'))"
             ),
-            {"module_name": module_name, "status": status, "scan_id": scan_id},
+            {"module_name": module_name, "status": status, "scan_id": scan_id, "domain": domain},
         )
         db.commit()
     except Exception as e:

@@ -131,7 +131,7 @@ class WorkerScopeTests(unittest.TestCase):
                 result = getattr(adapter, "run_" + module).run("fixture-job", self.scan.domain)
                 self.assertEqual(result["status"], "skipped")
                 self.assertEqual(result["findings"], [])
-                status.assert_called_once_with("fixture-job", module, "skipped")
+                status.assert_called_once_with("fixture-job", module, "skipped", domain=self.scan.domain)
                 self.tool.assert_not_called()
                 process.assert_not_called()
                 resolve.assert_not_called()

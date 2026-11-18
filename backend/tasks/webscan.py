@@ -7,5 +7,5 @@ from tasks.dispatch import dispatch_scan
 @app.task(base=BaseTask, name="tasks.webscan.run_webscan")
 def run_webscan(scan_id: str, domain: str) -> dict:
     result = dispatch_scan("webscan", scan_id, domain)
-    update_module_status(scan_id, "webscan", terminal_module_status(result))
+    update_module_status(scan_id, "webscan", terminal_module_status(result), domain=domain)
     return result

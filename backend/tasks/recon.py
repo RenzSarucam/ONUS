@@ -10,5 +10,5 @@ _RECON_HARD_LIMIT = scaled_timeout(1800)
 @app.task(base=BaseTask, name="tasks.recon.run_recon")
 def run_recon(scan_id: str, domain: str) -> dict:
     result = dispatch_scan("recon", scan_id, domain)
-    update_module_status(scan_id, "recon", terminal_module_status(result))
+    update_module_status(scan_id, "recon", terminal_module_status(result), domain=domain)
     return result

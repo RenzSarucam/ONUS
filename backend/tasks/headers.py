@@ -337,9 +337,9 @@ def scan_headers(scan_id: str, domain: str, auth: dict = None) -> dict:
 def run_headers(scan_id: str, domain: str) -> dict:
     """Dispatcher: owns the DB status writes (module namespace); tasks.dispatch
     picks where the pure half runs (local subprocess vs Modal)."""
-    update_module_status(scan_id, MODULE, 'running')
+    update_module_status(scan_id, MODULE, 'running', domain=domain)
     from tasks.base_task import terminal_module_status
     from tasks.dispatch import dispatch_scan
     envelope = dispatch_scan(MODULE, scan_id, domain)
-    update_module_status(scan_id, MODULE, terminal_module_status(envelope))
+    update_module_status(scan_id, MODULE, terminal_module_status(envelope), domain=domain)
     return envelope

@@ -218,7 +218,7 @@ class TestHeadersModuleStatus:
     def test_status_running_then_complete(self):
         status_calls = []
 
-        def record(sid, mod, status): status_calls.append(status)
+        def record(sid, mod, status, *, domain): status_calls.append(status)
 
         resp = _mock_resp({})
         with patch('tasks.headers.update_module_status', side_effect=record), \
@@ -233,7 +233,7 @@ class TestHeadersModuleStatus:
         """No response yields failed coverage."""
         status_calls = []
 
-        def record(sid, mod, status): status_calls.append(status)
+        def record(sid, mod, status, *, domain): status_calls.append(status)
 
         import requests as rlib
         with patch('tasks.headers.update_module_status', side_effect=record), \

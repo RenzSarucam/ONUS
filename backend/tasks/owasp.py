@@ -7,5 +7,5 @@ from tasks.dispatch import dispatch_scan
 @app.task(base=BaseTask, name="tasks.owasp.run_owasp")
 def run_owasp(scan_id: str, domain: str) -> dict:
     result = dispatch_scan("owasp", scan_id, domain)
-    update_module_status(scan_id, "owasp", terminal_module_status(result))
+    update_module_status(scan_id, "owasp", terminal_module_status(result), domain=domain)
     return result

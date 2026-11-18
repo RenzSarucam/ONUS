@@ -7,5 +7,5 @@ from tasks.dispatch import dispatch_scan
 @app.task(base=BaseTask, name="tasks.nuclei_scan.run_nuclei")
 def run_nuclei(scan_id: str, domain: str) -> dict:
     result = dispatch_scan("nuclei", scan_id, domain)
-    update_module_status(scan_id, "nuclei", terminal_module_status(result))
+    update_module_status(scan_id, "nuclei", terminal_module_status(result), domain=domain)
     return result

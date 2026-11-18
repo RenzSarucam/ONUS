@@ -42,9 +42,16 @@ def test_owner_dedup_and_report_transaction(approved_test_targets, monkeypatch):
         scan = db.get(Scan, first.job_id)
         scan.status = ScanStatus.running
         db.commit()
-        update_module_status(str(scan.id), "headers", "running")
+        update_module_status(str(scan.id), "headers", "failed", domain="wrong.invalid")
+        db.refresh(scan)
+        assert scan.module_statuses["headers"] == "queued"
+        update_module_status(str(scan.id), "headers", "running", domain=scan.domain)
         db.refresh(scan)
         assert scan.module_statuses["headers"] == "running"
+        update_module_status(str(scan.id), "headers", "complete", domain=scan.domain)
+        update_module_status(str(scan.id), "headers", "failed", domain=scan.domain)
+        db.refresh(scan)
+        assert scan.module_statuses["headers"] == "complete"
         results = [build_module_result(m, [], status="success" if m == "headers" else "skipped")
                    for m in scan.module_statuses]
         with patch("analysis.ollama_client.analyse", return_value={"ai_unavailable": True}), patch(
@@ -64,7 +71,7 @@ def test_owner_dedup_and_report_transaction(approved_test_targets, monkeypatch):
             queued = create_scan(req, MagicMock(), db)
             response = submit_scan_decision(queued.job_id, ScanDecisionRequest(action="cancel"), MagicMock(), db)
         assert response.status == "cancelled"
-        update_module_status(str(queued.job_id), "headers", "running")
+        update_module_status(str(queued.job_id), "headers", "running", domain=req.domain)
         db.expire_all()
         assert set(db.get(Scan, queued.job_id).module_statuses.values()) == {"cancelled"}
 

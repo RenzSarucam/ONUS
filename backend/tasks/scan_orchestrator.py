@@ -302,7 +302,7 @@ def retry_failed_modules(scan_id: str, domain: str) -> None:
     }
 
     for m in retryable:
-        update_module_status(scan_id, m, 'queued')
+        update_module_status(scan_id, m, 'queued', domain=domain)
 
     logger.info("scan %s retrying modules: %s", scan_id, retryable)
     retry_group = group(task_map[m].s(scan_id, domain) for m in retryable)

@@ -7,5 +7,5 @@ from tasks.dispatch import dispatch_scan
 @app.task(base=BaseTask, name="tasks.enumeration.run_enumeration")
 def run_enumeration(scan_id: str, domain: str) -> dict:
     result = dispatch_scan("enumeration", scan_id, domain)
-    update_module_status(scan_id, "enumeration", terminal_module_status(result))
+    update_module_status(scan_id, "enumeration", terminal_module_status(result), domain=domain)
     return result

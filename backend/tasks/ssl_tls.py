@@ -7,5 +7,5 @@ from tasks.dispatch import dispatch_scan
 @app.task(base=BaseTask, name="tasks.ssl_tls.run_ssl_tls")
 def run_ssl_tls(scan_id: str, domain: str) -> dict:
     result = dispatch_scan("ssl_tls", scan_id, domain)
-    update_module_status(scan_id, "ssl_tls", terminal_module_status(result))
+    update_module_status(scan_id, "ssl_tls", terminal_module_status(result), domain=domain)
     return result
