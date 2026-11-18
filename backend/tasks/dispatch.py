@@ -1,0 +1,132 @@
+import logging
+import os
+
+from config import settings
+from tasks.base_task import build_module_result, module_ids_for_mode
+
+logger = logging.getLogger(__name__)
+
+# Modules whose pure half actually uses an authenticated session (schemas.py's
+# AuthConfig, stashed in Redis by routers/scan.py). The dispatcher fetches it
+# once and passes it in, so the pure half never reads Redis itself. Every other
+# module gets auth=None and ignores the param.
+_AUTH_MODULES = {'webscan', 'owasp'}
+
+# The one module whose id ('nuclei') differs from its file name ('nuclei_scan').
+# The pure function is still `scan_<id>` (scan_nuclei) - only the import path
+# differs. Modal function names also use `scan_<id>` (see modal_app/scanners.py).
+_MODULE_FILE = {'nuclei': 'nuclei_scan'}
+
+
+def _pure_fn(module: str):
+    """Lazily import the module's pure `scan_<module>` half (avoids a circular
+    import: tasks/<module>.py imports this module for its run_ task)."""
+    import importlib
+    mod = importlib.import_module(f'tasks.{_MODULE_FILE.get(module, module)}')
+    return getattr(mod, f'scan_{module}')
+
+
+def _get_auth(module: str, scan_id: str):
+    if module not in _AUTH_MODULES:
+        return None
+    from tasks.auth_store import get_scan_auth
+    return get_scan_auth(scan_id)
+
+
+def require_scan_scope(db, scan, domain, auth):
+    from models import User
+    from target_policy import can_start_scan
+
+    if scan.authorized is not True or scan.domain != domain or domain != domain.strip().lower().rstrip('.'):
+        raise PermissionError("Scan authorization mismatch")
+    mode = scan.scan_type
+    authenticated = auth is not None
+    if scan.credentialed is None or (authenticated and scan.credentialed is not True):
+        raise PermissionError("Unknown or inconsistent credential intent")
+    if scan.credentialed:
+        # Login and verifier clients do not yet share a verified transport boundary.
+        raise PermissionError("Credentialed execution unavailable")
+    if not can_start_scan(domain, mode, authenticated):
+        raise PermissionError("Target outside approved scope")
+    if settings.REQUIRE_DOMAIN_VERIFICATION and mode == 'full':
+        # No durable claim identifier on Scan to revalidate after queueing.
+        raise PermissionError("Cannot revalidate the original target claim")
+    if domain == 'juiceshop.test' and (
+        os.environ.get('ONUS_LOCAL_LAB_JUICESHOP') != '1' or mode != 'quick'
+        or authenticated or settings.SCANNER_BACKEND != 'local'
+    ):
+        raise PermissionError("Local lab scope required")
+    import ipaddress
+    try:
+        ipaddress.ip_address(domain)
+    except ValueError:
+        pass
+    else:
+        raise PermissionError("IP literal targets are unavailable")
+    if settings.REQUIRE_AUTH:
+        from routers.verify import user_owns_domain
+        owner = db.get(User, scan.user_id) if scan.user_id else None
+        from security import operator_allowed
+        if not owner or not owner.email_verified or not operator_allowed(owner.email):
+            raise PermissionError("Verified owner required")
+        if mode == 'full' and not user_owns_domain(db, owner.id, domain):
+            raise PermissionError("Target ownership required")
+
+
+class ExecutionUnavailable(PermissionError):
+    """A selected module requires a transport boundary unavailable on this worker."""
+
+
+def _authorized_mode(scan_id, domain, module, auth):
+    from database import SessionLocal
+    from models import Scan
+
+    db = SessionLocal()
+    try:
+        scan = db.query(Scan).filter(Scan.id == scan_id).first()
+        if not scan or scan.status != 'running':
+            raise PermissionError("No running scan")
+        require_scan_scope(db, scan, domain, auth)
+        if module not in module_ids_for_mode(scan.scan_type):
+            raise PermissionError("Module outside approved scope")
+        if module != "headers" or settings.SCANNER_BACKEND != "local":
+            raise ExecutionUnavailable("Independent tool egress isolation required")
+        # Older live-mounted adapters do not implement this boundary.
+        from net_guard import checked_origin
+        checked_origin(f"https://{domain}")
+        return scan.scan_type
+    finally:
+        db.close()
+
+
+def dispatch_scan(module: str, scan_id: str, domain: str, quick: bool = False) -> dict:
+    """Run a module's pure half locally or on Modal and return its
+    build_module_result envelope. Pure routing - DB status writes stay in the
+    run_<module> Celery task (module namespace). Never raises: a Modal
+    transport/timeout failure becomes a failed/timeout envelope so the existing
+    decision-flow (retry/continue/cancel) still fires.
+
+    quick (tech_fingerprint only) selects WhatWeb-only, skipping WAFW00F's
+    active WAF probes — the Quick Assessment profile."""
+    try:
+        auth = _get_auth(module, scan_id)
+        mode = _authorized_mode(scan_id, domain, module, auth)
+        quick = mode == 'quick'
+        if module != "headers" or settings.SCANNER_BACKEND != "local":
+            raise ExecutionUnavailable("Execution unavailable")
+        from net_guard import assert_public_host, scan_transport_scope
+        assert_public_host(domain)
+        with scan_transport_scope(domain, mode, lambda: _authorized_mode(scan_id, domain, module, auth) == mode):
+            return _pure_fn(module)(scan_id, domain, auth)
+    except ExecutionUnavailable as exc:
+        return build_module_result(module, [], {}, status="skipped", error=str(exc))
+    except Exception as e:
+        # A Modal timeout (container hit its function timeout) reports as
+        # status='timeout' so the operator sees a timeout, not a generic
+        # failure; anything else is 'failed'. Both are non-'success'.
+        is_timeout = 'timeout' in type(e).__name__.lower()
+        status = 'timeout' if is_timeout else 'failed'
+        logger.error("dispatch: module %s %s for scan %s (backend=%s, error=%s)",
+                     module, status, scan_id, settings.SCANNER_BACKEND, type(e).__name__)
+        return build_module_result(module, [], {}, status=status,
+                                   error=f'{type(e).__name__}: module execution refused or failed')
