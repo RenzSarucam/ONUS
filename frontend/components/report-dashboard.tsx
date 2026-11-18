@@ -50,6 +50,7 @@ import {
   usePrefersReducedMotion,
 } from './ui'
 
+import { EvidenceSupplement } from './evidence-supplement'
 import { ReconTopology } from './recon-topology'
 import { DecorDefs, Motif } from './decor'
 
@@ -217,6 +218,7 @@ export function ReportDashboard({ jobId }: { jobId: string }) {
       <Motif kind="magnifier" tone="ink" rotate={-9} opacity={0.07}
         className="left-[2%] top-[26%] hidden h-[250px] w-[250px] 2xl:block" />
       <div className="mx-auto max-w-[1080px] px-6 py-8">
+        <EvidenceSupplement key={jobId} scanId={jobId} />
         {failed ? (
           <Panel className="flex flex-col items-center gap-4 p-10 text-center">
             <TriangleAlert className="h-7 w-7 text-high" strokeWidth={1.6} />
@@ -304,9 +306,9 @@ export function ReportDashboard({ jobId }: { jobId: string }) {
                 <Panel className="flex flex-col items-center gap-4 px-6 py-16 text-center onus-fade-up">
                   <OnusMark className="h-12 w-12 text-accent/70" />
                   <div>
-                    <p className="text-[15px] font-semibold text-ink">No issues identified</p>
+                    <p className="text-[15px] font-semibold text-ink">No stored findings</p>
                     <p className="mx-auto mt-1.5 max-w-[360px] text-[13px] leading-relaxed text-ink-dim">
-                      Every module completed and returned no findings. The evidence is clean.
+                      Review module coverage in the scan status before interpreting this result.
                     </p>
                   </div>
                 </Panel>
