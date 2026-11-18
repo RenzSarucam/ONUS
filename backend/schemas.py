@@ -174,6 +174,7 @@ class DomainVerifyIssueResponse(BaseModel):
 
 
 class DomainVerifyCheckResponse(BaseModel):
+    renewal_required: bool = False
     verified: bool
     domain: str
     # Present ONLY on the transition to verified - shown once, never stored in

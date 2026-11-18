@@ -316,6 +316,7 @@ export interface DomainChallenge {
 }
 
 export interface DomainCheckResult {
+  renewal_required?: boolean
   verified: boolean
   domain: string
   claim_key?: string | null

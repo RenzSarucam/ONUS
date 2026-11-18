@@ -67,3 +67,60 @@ def test_owner_dedup_and_report_transaction(approved_test_targets, monkeypatch):
         update_module_status(str(queued.job_id), "headers", "running")
         db.expire_all()
         assert set(db.get(Scan, queued.job_id).module_statuses.values()) == {"cancelled"}
+
+
+@pytest.mark.skipif(os.environ.get("ONUS_DISPOSABLE_DB_TEST") != "1", reason="requires disposable PostgreSQL")
+def test_challenge_lifecycle_and_concurrent_completion(approved_test_targets, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import datetime, timedelta
+    from threading import Barrier
+    from fastapi import HTTPException
+    from models import DomainVerification
+    from routers import verify
+    from schemas import DomainVerifyRequest
+
+    url = make_url(settings.DATABASE_URL)
+    assert (url.host, url.database) == ("127.0.0.1", "review")
+    monkeypatch.setattr(verify, "enforce_rate_limit", lambda *args: None)
+    monkeypatch.setattr(verify, "verify_domain_control", lambda *args: pytest.fail("unexpected network check"))
+    request = DomainVerifyRequest(domain="example.com")
+    with SessionLocal() as db:
+        owner = User(email=f"{uuid4()}@fixture.invalid", email_verified=True)
+        db.add(owner)
+        db.commit()
+        owner_id = owner.id
+        old = verify.issue_challenge(request, db, owner)
+        row = db.get(DomainVerification, old.verification_id)
+        row.created_at = datetime.utcnow() - timedelta(days=30)
+        db.commit()
+        assert not verify.check_challenge(row.id, db, owner).verified
+        fresh = verify.issue_challenge(request, db, owner)
+        assert fresh.token != old.token
+        assert verify.issue_challenge(request, db, owner).verification_id == fresh.verification_id
+        row.status = "verified"
+        row.expires_at = datetime.utcnow() - timedelta(seconds=1)
+        db.commit()
+        assert not verify.check_challenge(row.id, db, owner).verified
+
+    barrier = Barrier(2, timeout=10)
+    def observe(*args):
+        barrier.wait()
+        return True, "fixture"
+    monkeypatch.setattr(verify, "verify_domain_control", observe)
+
+    def complete():
+        with SessionLocal() as db:
+            try:
+                return verify.check_challenge(fresh.verification_id, db, db.get(User, owner_id)).claim_key
+            except HTTPException as exc:
+                assert exc.status_code == 409
+                return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        calls = [pool.submit(complete) for _ in range(2)]
+        keys = [key for call in calls if (key := call.result())]
+    assert len(keys) == 1
+    with SessionLocal() as db:
+        assert verify.domain_has_valid_claim(db, request.domain, keys[0])
+        repeat = verify.check_challenge(fresh.verification_id, db, db.get(User, owner_id))
+        assert repeat.verified and repeat.claim_key is None

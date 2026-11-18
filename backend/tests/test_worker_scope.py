@@ -107,3 +107,12 @@ class WorkerScopeTests(unittest.TestCase):
                     self.assertEqual(result["status"], "skipped")
                     self.tool.assert_not_called()
                     self.dns.assert_not_called()
+
+    def test_registry_expiry_and_revocation_stop_dispatch(self):
+        for fields in ({"expires_at": "2001-01-01T00:00:00Z"}, {"expires_at": None},
+                       {"expires_at": "2999-01-01"}, {"revoked": True}, {"revoked": "false"}):
+            with self.subTest(fields=fields):
+                self.registry.write_text(json.dumps({"targets": [
+                    {"host": self.host, "modes": ["quick"], **fields}
+                ]}))
+                self.assert_denied()

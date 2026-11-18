@@ -29,6 +29,7 @@ import secrets
 import socket
 from datetime import datetime, timedelta
 from html.parser import HTMLParser
+from uuid import UUID
 
 import urllib3
 from fastapi import APIRouter, Depends, HTTPException
@@ -233,6 +234,7 @@ def issue_challenge(request: DomainVerifyRequest, db: Session = Depends(get_db),
             DomainVerification.domain == request.domain,
             DomainVerification.method == request.method,
             DomainVerification.status == "pending",
+            DomainVerification.created_at > datetime.utcnow() - timedelta(seconds=settings.DOMAIN_CHALLENGE_TTL_SECONDS),
             DomainVerification.user_id == uid,
         )
     ).order_by(DomainVerification.created_at.desc()).first()
@@ -265,7 +267,7 @@ def issue_challenge(request: DomainVerifyRequest, db: Session = Depends(get_db),
 
 
 @router.post("/verify/domain/{verification_id}/check", response_model=DomainVerifyCheckResponse)
-def check_challenge(verification_id: str, db: Session = Depends(get_db),
+def check_challenge(verification_id: UUID, db: Session = Depends(get_db),
                     user=Depends(get_current_user)):
     uid = _require_hosted_user(user)
     enforce_rate_limit(f"verify:{uid or verification_id}",
@@ -288,12 +290,11 @@ def check_challenge(verification_id: str, db: Session = Depends(get_db),
 
     # Pending challenges expire; a stale token can't be verified. Re-issue to
     # get a fresh one.
-    if row.status == "pending" and row.created_at and (
-        datetime.utcnow() - row.created_at
-    ).total_seconds() > settings.DOMAIN_CHALLENGE_TTL_SECONDS:
+    lifetime = timedelta(seconds=settings.DOMAIN_CHALLENGE_TTL_SECONDS)
+    if row.status != "pending" or not row.created_at or row.created_at <= datetime.utcnow() - lifetime:
         return DomainVerifyCheckResponse(
             verified=False, domain=row.domain,
-            detail="Challenge expired. Request a new challenge and try again.",
+            renewal_required=True, detail="Challenge expired. Request a new challenge and try again.",
         )
 
     ok, reason = verify_domain_control(row.domain, row.method, row.token)
@@ -302,14 +303,31 @@ def check_challenge(verification_id: str, db: Session = Depends(get_db),
 
     claim_key = f"onus-key-{secrets.token_urlsafe(32)}"
     now = datetime.utcnow()
-    row.status = "verified"
-    row.key_hash = _hash_key(claim_key)
-    row.verified_at = now
-    row.expires_at = now + timedelta(days=settings.DOMAIN_VERIFICATION_TTL_DAYS)
+    expires_at = now + timedelta(days=settings.DOMAIN_VERIFICATION_TTL_DAYS)
+    domain = row.domain
+    if not can_start_scan(domain, "full"):
+        raise HTTPException(status_code=403, detail="Target outside verification scope")
+    updated = db.query(DomainVerification).filter(
+        DomainVerification.id == row.id,
+        DomainVerification.user_id == uid,
+        DomainVerification.status == "pending",
+        DomainVerification.token == row.token,
+        DomainVerification.domain == domain,
+        DomainVerification.method == row.method,
+        DomainVerification.created_at > now - lifetime,
+    ).update({
+        DomainVerification.status: "verified",
+        DomainVerification.key_hash: _hash_key(claim_key),
+        DomainVerification.verified_at: now,
+        DomainVerification.expires_at: expires_at,
+    }, synchronize_session=False)
+    if updated != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Challenge changed or expired. Check its current status.")
     db.commit()
-    logger.info("Domain %s verified via %s (expires %s)", row.domain, row.method, row.expires_at)
+    logger.info("Domain challenge verified")
 
     return DomainVerifyCheckResponse(
-        verified=True, domain=row.domain, claim_key=claim_key, expires_at=row.expires_at,
+        verified=True, domain=domain, claim_key=claim_key, expires_at=expires_at,
         detail="Verified. Save this claim key - it is shown only once and is required to start scans.",
     )

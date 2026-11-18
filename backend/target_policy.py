@@ -1,6 +1,7 @@
 import ipaddress
 import json
 from pathlib import Path
+from datetime import datetime, timezone
 
 TARGET_FILE = Path("/app/backend/approved_targets.json")
 
@@ -30,6 +31,15 @@ def get_target(host):
             if match is not None:
                 return None
             match = entry
+    if match is None or match.get("revoked", False) is not False:
+        return None
+    if "expires_at" in match:
+        try:
+            expiry = datetime.fromisoformat(match["expires_at"])
+            if expiry.tzinfo is None or expiry <= datetime.now(timezone.utc):
+                return None
+        except (TypeError, ValueError):
+            return None
     return match
 
 

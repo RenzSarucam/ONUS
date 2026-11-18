@@ -6,7 +6,7 @@
  * or HTTP file), then hands control back so the pending scan can auto-retry.
  * This is target authorization, NOT identity onboarding — deliberately concise.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ApiError,
   checkDomainChallenge,
@@ -32,30 +32,43 @@ function msg(e: unknown): string {
   return e instanceof ApiError ? e.message : 'Service unavailable. Please try again.'
 }
 
-export function TargetClearance({
-  target,
-  onVerified,
-  onClose,
-}: {
+type ClearanceProps = {
   target: string
   onVerified: () => void
   onClose: () => void
-}) {
+}
+
+export function TargetClearance(props: ClearanceProps) {
+  return <ClearanceForm key={props.target} {...props} />
+}
+
+function ClearanceForm({ target, onVerified, onClose }: ClearanceProps) {
   const [method, setMethod] = useState<'meta_tag' | 'http_file'>('meta_tag')
   const [challenge, setChallenge] = useState<DomainChallenge | null>(null)
   const [error, setError] = useState('')
   const [resolving, setResolving] = useState(false)
   const [done, setDone] = useState(false)
 
-  // Issue (or re-issue on method change) the backend challenge.
-  const lastMethod = useRef<string>('')
+  const [generation, setGeneration] = useState(0)
+  const [needsRenewal, setNeedsRenewal] = useState(false)
   useEffect(() => {
-    if (lastMethod.current === method && challenge) return
-    lastMethod.current = method
+    let current = true
+    setChallenge(null)
+    setNeedsRenewal(false)
+    setError('')
     issueDomainChallenge(target, method)
-      .then(setChallenge)
-      .catch((e) => setError(msg(e)))
-  }, [method, target, challenge])
+      .then((value) => { if (current) setChallenge(value) })
+      .catch((e) => {
+        if (current) { setError(msg(e)); setNeedsRenewal(true) }
+      })
+    return () => { current = false }
+  }, [method, target, generation])
+
+  useEffect(() => {
+    if (!done) return
+    const timer = window.setTimeout(onVerified, 1200)
+    return () => window.clearTimeout(timer)
+  }, [done, onVerified])
 
   async function onVerify() {
     if (!challenge) return
@@ -67,8 +80,9 @@ export function TargetClearance({
       await new Promise((r) => setTimeout(r, Math.max(0, 1800 - (Date.now() - started))))
       if (res.verified) {
         setDone(true)
-        window.setTimeout(onVerified, 1200)
+
       } else {
+        setNeedsRenewal(res.renewal_required === true)
         setError(res.detail || 'Verification failed. Check the record and try again.')
       }
     } catch (e) {
@@ -101,17 +115,17 @@ export function TargetClearance({
               Target Authorized
             </h2>
             <p className="mt-2 font-mono text-[12px]" style={{ color: '#00F0FF' }}>
-              ACTIVE SCANNING UNLOCKED
+              OWNERSHIP VERIFIED
             </p>
             <p className="mt-1 font-mono text-[11px] text-white/40">Resuming your scan…</p>
           </div>
         ) : (
           <>
             <h2 className="font-display text-[14px] font-600 uppercase tracking-[0.16em] text-white">
-              Unlock Active Scanning
+              Verify target ownership
             </h2>
             <p className="mt-2 text-[13px] leading-relaxed text-white/45">
-              Active reconnaissance and attack-surface testing require authorization for this target.
+              Confirm control of this target to continue.
             </p>
             <div className="mt-4 mb-4">
               <span className="font-mono text-[11px] uppercase tracking-wider text-white/40">Target</span>
@@ -125,7 +139,8 @@ export function TargetClearance({
                 <button
                   key={m}
                   type="button"
-                  onClick={() => { setChallenge(null); setMethod(m) }}
+                  disabled={resolving}
+                  onClick={() => { if (method !== m) { setChallenge(null); setMethod(m) } }}
                   className="flex-1 rounded-[5px] px-2 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-colors"
                   style={
                     method === m
@@ -138,10 +153,13 @@ export function TargetClearance({
               ))}
             </div>
 
-            {challenge && <Challenge method={method} challenge={challenge} target={target} />}
+            {needsRenewal && (
+              <button type="button" onClick={() => setGeneration(generation + 1)}>Request a new challenge</button>
+            )}
+            {challenge && !needsRenewal && <Challenge method={method} challenge={challenge} target={target} />}
 
             <ResolverLog lines={RESOLVER_LINES} active={resolving} />
-            <CtaButton type="button" onClick={onVerify} disabled={resolving || !challenge}>
+            <CtaButton type="button" onClick={onVerify} disabled={resolving || needsRenewal || !challenge}>
               {resolving ? 'Resolving…' : 'Verify Target'}
             </CtaButton>
             <button
