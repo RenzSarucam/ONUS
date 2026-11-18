@@ -365,7 +365,11 @@ def get_scan_modules():
     Status page's module list both fetch this instead of hardcoding their
     own copy, so they can never drift from what actually runs.
     """
-    return ScanModulesResponse(modules=SCAN_MODULES)
+    from tasks.base_task import module_execution_available
+    return ScanModulesResponse(modules=[
+        {**module, "execution_available": module_execution_available(module["id"])}
+        for module in SCAN_MODULES
+    ])
 
 
 # ---------------------------------------------------------------------------

@@ -67,3 +67,16 @@ def test_session_store_failure_is_redacted(monkeypatch):
         security.get_current_user(SimpleNamespace(cookies={}), None)
     assert raised.value.status_code == 503
     assert raised.value.detail == "Session service unavailable"
+
+
+def test_catalog_reports_runtime_capability_without_granting_scope(monkeypatch):
+    from config import settings
+    from tasks.base_task import SCAN_MODULE_IDS
+    with TestClient(app, base_url="http://localhost") as client:
+        for backend, expected in [("local", ["headers"]), ("modal", [])]:
+            monkeypatch.setattr(settings, "SCANNER_BACKEND", backend)
+            response = client.get("/api/scan/modules")
+            assert response.status_code == 200
+            modules = response.json()["modules"]
+            assert [m["id"] for m in modules] == SCAN_MODULE_IDS
+            assert [m["id"] for m in modules if m["execution_available"]] == expected

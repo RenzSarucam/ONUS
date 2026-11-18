@@ -408,7 +408,7 @@ export function NewScan() {
               tool runs, structured on a hairline grid (technical-drawing motif),
               not a tag cloud. */}
           <div className="mb-2.5 flex items-center gap-3">
-            <p className="text-[10.5px] uppercase tracking-[0.22em] text-ink-faint">Systems engaged</p>
+            <p className="text-[10.5px] uppercase tracking-[0.22em] text-ink-faint">Registered modules</p>
             <span className="h-px flex-1 bg-line" />
             <span className="tnum font-mono text-[10.5px] text-ink-faint">{modules.length}</span>
           </div>
@@ -417,7 +417,7 @@ export function NewScan() {
               {modules.map((m) => (
                 <div key={m.id} className="flex items-center gap-2.5 bg-panel px-3.5 py-3">
                   <ModuleIcon hint={m.icon_hint} className="h-4 w-4 shrink-0 text-ink-dim" />
-                  <span className="text-[12px] text-ink-dim">{m.label}</span>
+                  <span className="text-[12px] text-ink-dim">{m.label}{m.execution_available === false && <small className="block">Execution blocked</small>}</span>
                 </div>
               ))}
             </div>
@@ -430,7 +430,7 @@ export function NewScan() {
               className="flex w-full items-center justify-between px-4 py-3 text-left text-[12.5px] font-medium text-ink-dim"
               aria-expanded={checksOpen}
             >
-              What does this scan check?
+              Module coverage
               <ChevronDown className={cn('h-4 w-4 text-ink-faint transition-transform', checksOpen && 'rotate-180')} strokeWidth={1.6} />
             </button>
             {checksOpen && (
@@ -440,7 +440,7 @@ export function NewScan() {
                     <ModuleIcon hint={m.icon_hint} className="mt-0.5 h-4 w-4 shrink-0 text-accent/70" />
                     <div>
                       <p className="text-[12.5px] font-medium text-ink">{m.label}</p>
-                      <p className="mt-0.5 text-[12px] leading-relaxed text-ink-dim">{m.description}</p>
+                      <p className="mt-0.5 text-[12px] leading-relaxed text-ink-dim">{m.execution_available === false ? "Execution is blocked in this profile." : m.description}</p>
                     </div>
                   </li>
                 ))}

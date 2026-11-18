@@ -21,6 +21,7 @@ export type Severity = 'Critical' | 'High' | 'Medium' | 'Low' | 'Informational'
 
 // ── Module metadata ─────────────────────────────────────────────────────────
 export interface ScanModuleInfo {
+  execution_available?: boolean
   id: string
   label: string
   icon_hint: string

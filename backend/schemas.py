@@ -297,6 +297,7 @@ class ScanDecisionRequest(BaseModel):
 
 
 class ScanModuleInfo(BaseModel):
+    execution_available: bool
     id: str
     label: str
     icon_hint: str

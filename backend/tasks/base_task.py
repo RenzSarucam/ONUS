@@ -57,6 +57,11 @@ SCAN_MODULE_IDS = [m['id'] for m in SCAN_MODULES]
 QUICK_MODULE_IDS = ['headers', 'ssl_tls', 'tech_fingerprint']
 
 
+def module_execution_available(module: str) -> bool:
+    """Implementation available in this profile; each job still requires authorization."""
+    return module == "headers" and settings.SCANNER_BACKEND == "local"
+
+
 def module_ids_for_mode(mode: str) -> list:
     return QUICK_MODULE_IDS if mode == 'quick' else SCAN_MODULE_IDS
 

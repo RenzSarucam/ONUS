@@ -2,7 +2,7 @@ import logging
 import os
 
 from config import settings
-from tasks.base_task import build_module_result, module_ids_for_mode
+from tasks.base_task import build_module_result, module_ids_for_mode, module_execution_available
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +89,7 @@ def _authorized_mode(scan_id, domain, module, auth):
         require_scan_scope(db, scan, domain, auth)
         if module not in module_ids_for_mode(scan.scan_type):
             raise PermissionError("Module outside approved scope")
-        if module != "headers" or settings.SCANNER_BACKEND != "local":
+        if not module_execution_available(module):
             raise ExecutionUnavailable("Independent tool egress isolation required")
         # Older live-mounted adapters do not implement this boundary.
         from net_guard import checked_origin
@@ -112,7 +112,7 @@ def dispatch_scan(module: str, scan_id: str, domain: str, quick: bool = False) -
         auth = _get_auth(module, scan_id)
         mode = _authorized_mode(scan_id, domain, module, auth)
         quick = mode == 'quick'
-        if module != "headers" or settings.SCANNER_BACKEND != "local":
+        if not module_execution_available(module):
             raise ExecutionUnavailable("Execution unavailable")
         from net_guard import assert_public_host, scan_transport_scope
         assert_public_host(domain)
