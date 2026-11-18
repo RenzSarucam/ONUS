@@ -6,12 +6,12 @@ from datetime import datetime, timezone
 TARGET_FILE = Path("/app/backend/approved_targets.json")
 
 
-def get_target(host):
+def get_target(host, *, registry=None):
     if not isinstance(host, str) or not host.strip().rstrip("."):
         return None
     host = host.strip().lower().rstrip(".")
     try:
-        data = json.loads(TARGET_FILE.read_text(encoding="utf-8-sig"))
+        data = json.loads((TARGET_FILE if registry is None else registry).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError, TypeError):
         return None
 
@@ -67,8 +67,8 @@ def is_approved_private_ip(host):
     return get_target(host) is not None
 
 
-def can_start_scan(host, mode, authenticated=False):
-    entry = get_target(host)
+def can_start_scan(host, mode, authenticated=False, *, registry=None):
+    entry = get_target(host, registry=registry)
 
     if entry is None:
         return False
