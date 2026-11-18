@@ -53,3 +53,19 @@ Render with `docker compose -f compose.acceptance.yaml --profile lab config --qu
 The expected Quick trial is one headers result and two explicit skips. Recon, OWASP, Nuclei, FFUF and Web Scan are outside Quick selection. Stop on unexpected network access, foreign-owner visibility, contradictory module state or a changed target. Revoke the trial approval after acceptance. Preserve the test volume and evidence for review. Operational rollback still requires a separately approved maintenance decision.
 
 The disposable integration runner now tests signup, verification, password login and logout against real PostgreSQL and Redis, with in-memory mail delivery. It restores a custom-format dump into a second database and compares the table inventory and every application row, including PDF bytes. It never reads an operational database.
+
+## Offline capture analysis
+
+From `backend`, run `python -m analysis.offline_capture --host fixture.example --registry PATH_TO_FIXTURE_REGISTRY` with a UTF-8 JSON capture on standard input. For this offline example only, use a separate registry containing a Quick approval for the exact synthetic hostname. Keep the Compose acceptance registry empty. The parser checks current scope before analysis and before returning output. It limits input to 16 KiB and processes one observation without opening sockets or invoking tools.
+
+```json
+{"host":"fixture.example","observed_at":"2025-05-15T12:00:00Z","tls":{"protocol":"TLSv1.3","not_before":"2025-05-01T00:00:00Z","not_after":"2025-06-01T00:00:00Z"},"headers":{"Server":"Caddy"}}
+```
+
+Either evidence section can be supplied independently. TLS findings describe the recorded protocol and validity interval at capture time. Header observations identify allowlisted advertised products. These are operator-supplied assertions. The SHA-256 identifies the input bytes; certificate chain trust, actual software installation, negotiated cipher coverage and capture provenance require independent evidence. Output is JSON suitable for offline aggregation. No job is enqueued or saved in PostgreSQL. The worker continues to deny both network collectors.
+
+## Read-only preflight and approval boundary
+
+Run `python scripts/check_acceptance.py` before proposing startup. With missing inputs it renders a preview, prints pending controls and exits nonzero. Set independent fixture secrets and select immutable, locally available image references only in the private environment. The checker validates rendered network membership, loopback ports, application privileges and resource ceilings, project-specific volume identity, an empty registry, local image presence for supplied references, existing Docker resources and loopback port availability. A successful render alone does not prove available Docker disk space, image provenance, egress containment or a successful build.
+
+After image preparation and a successful preflight, the proposed service operation for separate approval is `docker compose -f compose.acceptance.yaml --profile lab up -d --no-build --pull never` with the fresh project name. This creates five internal networks, one new PostgreSQL volume and eight containers including the one-shot migration. Combined configured ceilings are 4096 MiB, 7 CPUs and 896 PIDs including migration. They are limits, not measured requirements. Database volume, logs, image layers and Docker Desktop overhead require additional capacity. The dashboard and synthetic inbox publish only on 127.0.0.1 at 23000 and 23025. Keep the deny-all registry for login and isolation checks. Changing to a Quick-only lab registry and submitting one job require separate approval. Preserve any resulting test data pending the owner's retention decision.
