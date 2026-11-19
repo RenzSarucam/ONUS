@@ -126,7 +126,9 @@ def scan_orchestrator(self, scan_id: str, domain: str, mode: str = 'full') -> No
         'nuclei': run_nuclei.s(scan_id, domain),
         'enumeration': run_enumeration.s(scan_id, domain),
     }
-    scanning_group = group(*(all_sigs[m] for m in module_ids))
+    from tasks.shared_technology import enabled
+    dispatch_ids = [m for m in module_ids if not (m == "tech_fingerprint" and enabled(domain, mode))]
+    scanning_group = group(*(all_sigs[m] for m in dispatch_ids))
 
     try:
         chord(scanning_group)(aggregate_and_analyse.s(scan_id, domain))
@@ -183,6 +185,8 @@ def aggregate_and_analyse(results: list, scan_id: str, domain: str) -> None:
     see _pause_for_decision. 'partial' is not a pause trigger: it already
     carries usable data (Section 4.3), so it's treated like success here.
     """
+    from tasks.shared_technology import expand
+    results = expand(results)
     logger.info("aggregate_and_analyse: scan %s received %d module results", scan_id, len(results))
 
     if _failed_modules(results):
@@ -276,6 +280,9 @@ def retry_failed_modules(scan_id: str, domain: str) -> None:
         retryable = [m for m in failed if retry_counts.get(m, 0) < MAX_RETRIES_PER_MODULE]
         if not retryable:
             return
+        from tasks.shared_technology import enabled
+        if enabled(domain) and "headers" in retryable:
+            retryable = [m for m in retryable if m != "tech_fingerprint"]
         previous_counts = dict(retry_counts)
         for module in retryable:
             retry_counts[module] = retry_counts.get(module, 0) + 1
@@ -337,6 +344,8 @@ def _merge_retry_results(retry_results: list, scan_id: str, domain: str,
     module name before re-running the same pause-or-finalise check the
     initial chord uses.
     """
+    from tasks.shared_technology import expand
+    retry_results = expand(retry_results)
     by_module = {r.get('module'): r for r in retry_results if isinstance(r, dict)}
     merged = [by_module.get(r.get('module'), r) for r in previous_results]
 

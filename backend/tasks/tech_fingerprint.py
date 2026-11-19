@@ -49,6 +49,16 @@ from tasks.dispatch import dispatch_scan
 
 @app.task(base=BaseTask, name="tasks.tech_fingerprint.run_tech_fingerprint", soft_time_limit=20, time_limit=25)
 def run_tech_fingerprint(scan_id: str, domain: str, quick: bool = False) -> dict:
-    result = dispatch_scan("tech_fingerprint", scan_id, domain)
+    from tasks.shared_technology import enabled, derive
+    if enabled(domain):
+        from database import SessionLocal
+        from models import Scan
+        with SessionLocal() as db:
+            scan = db.query(Scan).filter(Scan.id == scan_id).first()
+            stored = (scan.raw_findings or {}).get("module_results", []) if scan else []
+            parent = next((r for r in stored if r.get("module") == "headers"), {})
+        result = derive(parent, scan_id, domain)
+    else:
+        result = dispatch_scan("tech_fingerprint", scan_id, domain)
     update_module_status(scan_id, "tech_fingerprint", terminal_module_status(result), domain=domain)
     return result

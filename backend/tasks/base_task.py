@@ -1,3 +1,4 @@
+import os
 import logging
 import re
 import shutil
@@ -59,7 +60,8 @@ QUICK_MODULE_IDS = ['headers', 'ssl_tls', 'tech_fingerprint']
 
 def module_execution_available(module: str) -> bool:
     """Implementation available in this profile; each job still requires authorization."""
-    return module == "headers" and settings.SCANNER_BACKEND == "local"
+    return settings.SCANNER_BACKEND == "local" and (module == "headers" or
+            (module == "tech_fingerprint" and os.environ.get("ONUS_SHARED_TECH") == "1"))
 
 
 def module_ids_for_mode(mode: str) -> list:

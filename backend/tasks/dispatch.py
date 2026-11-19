@@ -89,6 +89,10 @@ def _authorized_mode(scan_id, domain, module, auth):
         require_scan_scope(db, scan, domain, auth)
         if module not in module_ids_for_mode(scan.scan_type):
             raise PermissionError("Module outside approved scope")
+        if module == "tech_fingerprint":
+            from tasks.shared_technology import enabled
+            if not enabled(domain, scan.scan_type):
+                raise ExecutionUnavailable("Shared technology restricted to approved local Quick jobs")
         if not module_execution_available(module):
             raise ExecutionUnavailable("Independent tool egress isolation required")
         # Older live-mounted adapters do not implement this boundary.

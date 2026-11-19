@@ -194,12 +194,18 @@ def _check_redirect_chain(resp, domain: str) -> List[dict]:
 # Main fetch + analysis
 # ---------------------------------------------------------------------------
 
-def _run_headers(scan_id: str, domain: str) -> List[dict]:
+def _run_headers(scan_id: str, domain: str, observation=None) -> List[dict]:
     scheme = "http" if domain == "juiceshop.test" else "https"
     resp = net_guard.guarded_get(f"{scheme}://{domain}", **_REQUEST_KWARGS)
     try:
         if not 200 <= resp.status_code < 300:
             raise requests.HTTPError(f"Origin returned HTTP {resp.status_code}")
+        if observation is not None:
+            from datetime import datetime, timezone
+            observation.update(scan_id=scan_id, domain=domain, observed_at=datetime.now(timezone.utc).isoformat(),
+                               headers={k: v for k, v in resp.headers.items() if k.lower() in ("server", "x-powered-by")})
+            if any(not isinstance(v, str) or len(v) > 1024 for v in observation["headers"].values()):
+                observation.pop("headers")
         return _analyse_headers(resp, domain)
     finally:
         resp.close()
@@ -319,9 +325,14 @@ def scan_headers(scan_id: str, domain: str, auth: dict = None) -> dict:
     start = time.monotonic()
     findings = []
     try:
-        findings = _run_headers(scan_id, domain)
-        return build_module_result(MODULE, findings, {}, status='success',
+        from tasks.shared_technology import enabled
+        observation = {} if enabled(domain) else None
+        findings = _run_headers(scan_id, domain, observation) if observation is not None else _run_headers(scan_id, domain)
+        result = build_module_result(MODULE, findings, {}, status='success',
                                     duration_seconds=time.monotonic() - start)
+        if observation is not None:
+            result["http_observation"] = observation
+        return result
     except (SoftTimeLimitExceeded, requests.Timeout):
         logger.warning("headers hit its soft time limit for scan %s", scan_id)
         return build_module_result(MODULE, findings, {}, status='timeout',
@@ -341,5 +352,10 @@ def run_headers(scan_id: str, domain: str) -> dict:
     from tasks.base_task import terminal_module_status
     from tasks.dispatch import dispatch_scan
     envelope = dispatch_scan(MODULE, scan_id, domain)
+    from tasks.shared_technology import enabled, derive
+    if enabled(domain):
+        companion = derive(envelope, scan_id, domain)
+        envelope["shared_technology"] = companion
+        update_module_status(scan_id, "tech_fingerprint", terminal_module_status(companion), domain=domain)
     update_module_status(scan_id, MODULE, terminal_module_status(envelope), domain=domain)
     return envelope
