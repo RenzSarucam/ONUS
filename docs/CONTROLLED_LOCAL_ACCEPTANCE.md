@@ -1,6 +1,41 @@
-﻿# Controlled local acceptance
+# Controlled local acceptance
 
 A reviewer can exercise this plan on disposable synthetic data. Live acceptance is pending. Obtain operator approval before starting or recreating services, applying mounted changes, changing credentials or running a lab job.
+
+
+## Docker recovery assessment, 19 November 2026
+
+The Docker Linux engine is verified available at this assessment. Docker Desktop 4.99.0 and engine 29.9.3 responded through desktop-linux and npipe:////./pipe/dockerDesktopLinuxEngine. The docker-desktop WSL2 distribution, WslService, Desktop UI and backend processes were running. A separate com.docker.service registration was absent. The responding engine demonstrates availability despite that absence.
+
+Six operational containers were running, worker, frontend, backend, Juice Shop, PostgreSQL and Redis. PostgreSQL and Redis reported healthy. ZAP was exited with code 255, OOMKilled false, empty state error, and finish time 19 November 08:17:58 Perth. Current container starts were clustered around the Desktop startup. No recovery, container start/restart, image acquisition, build, migration or scan was performed by this session.
+
+The Desktop launcher log records a backend exit at 18 November 18:35:24 Perth with status 0x40010004. The previous pipe disappearance is consistent with backend termination and subsequent Desktop/WSL startup. The exact initiating cause remains unverified. Inspected evidence does not establish disk exhaustion or a damaged virtual disk. The least disruptive action is to use the available engine for read-only checks and retain the diagnostic evidence. ZAP requires a separate operational assessment before any start. A future approved Desktop restart can interrupt every operational container and in-flight task, including PostgreSQL/Redis clients. WSL shutdown has broader distribution impact. Before either, capture active/reserved Celery work and scan status, backups and current resource identities in an approved window. Reinspect health, queue state and retained reports afterward. Neither reset nor VHDX deletion is proposed.
+
+### Build and startup gates
+
+| Control | Current result |
+| --- | --- |
+| Docker availability | PASS for read-only API queries. Six containers running, ZAP exited. |
+| Physical disk | C: 11.30 GiB free, D: 15.67 GiB free at final preflight. Docker backing directory remains D:/DockerData/DockerDesktopWSL/disk/DockerDesktopWSL. |
+| Virtual disk | 943.7 GiB available inside the Docker filesystem. This exceeds physical expansion capacity on D:. |
+| Existing allocation | 7.88 GB images, 3.923 GB build cache, 281.2 MB volumes and 239.3 MB container layers. Nothing reclaimed. |
+| Peak build estimate | 6?10 GiB additional planning allowance for sequential builds, extraction/cache, fixture storage and contingency. At the upper estimate D: would retain about 5.67 GiB. This subtraction does not establish compliance with the existing reserve. Capacity approval remains PENDING. |
+| Apt snapshot | PASS read-only metadata checks for Debian trixie, trixie-updates and trixie-security at 20261117T000000Z. Dated sources committed. Update/security metadata valid until 23 November 2026. apt signature and freshness checks retained. A later build must recheck expiry. |
+| Image references | Existing PostgreSQL, Redis and Juice Shop digest references passed local inspection. Missing API/worker, frontend and Mailpit. Python and Node bases need the documented acquisition. Migration uses the same candidate API image. |
+| Static Compose | PASS isolated topology and resource limits. New project had no resource collision, empty registry and free loopback ports 23000/23025. |
+| Startup preflight | Exit 1, PENDING APP_IMAGE, FRONT_IMAGE and absent MAIL_IMAGE. No fully passing startup/build claim. |
+| Runtime resources | Eight candidate containers including migration, five internal networks and one fresh PG volume. Limits total 4096 MiB, 7 shared CPU quota units on four vCPUs, and 896 PIDs. Coexistence under load unverified. |
+| Native acceptance | PENDING approval. PostgreSQL 16/concurrent import/restore, actual Mailpit browser login, queue recovery and runtime egress tests remain unexecuted. |
+
+Commit 3898ff538ea80b999e0222ae776fe71a89c5854a adds backend/acceptance.sources, scripts/check_apt_snapshot.py and its three tests, and updates backend/Dockerfile. Acceptance mode replaces Debian sources after checking the base codename. It retains Debian keyring signature validation and rejects expired metadata. Metadata inspection itself checks suite/date/digest over HTTPS. Apt signature verification requires the approved build. The selected Python image must support HTTPS apt transport and the configured trixie keyring, which remain build acceptance checks.
+
+Latest automated results are 308 pytest passed, 0 failed, 6 skipped, 32 passing subtests, 59 warnings; five Node/browser tests passed, 0 failed, 0 skipped. The six native service tests were skipped. Evidence is D:/onus-publication-checks/recovery-full-final.txt, recovery-browser-final.txt and apt-snapshot-current.json. Test-owned loopback fixtures ran with the offline guard. Existing imported findings, PDF, OTP, authorization and scoring tests remain covered. All eight scanners retain their previous execution policy, Headers alone has an enabled guarded live handler, TLS/Technology evidence imports are offline, and seven live collectors remain restricted.
+
+The prior guide's exact pinned image pulls, archive-context API/frontend builds, setup_acceptance.ps1, preflight and project-specific startup commands remain the proposed sequence. First rerun python scripts/check_apt_snapshot.py. The build uses the current committed revision label. Native test_postgres.py execution needs separate approval because it creates its own temporary services and restore database. Approve disposable startup independently from the later Quick trial. Only after native checks, browser login and runtime isolation acceptance should an operator approve the exact Juice Shop hostname, Quick mode and traffic budget. No production target is included.
+
+Rollback for a future candidate startup remains project-specific compose down after verifying recorded IDs and active task state. Preserve the new pgdata volume and evidence. An aborted build requires no operational stack rollback. It may leave candidate tags/cache whose deletion requires operator approval. No current runtime rollback is needed for these source changes.
+
+Readiness is offline local testing PASS for the stated scope, disposable startup PENDING, internal/public deployment release gates FAIL. Approval is required for image acquisition/builds after reserve review, disposable startup/migration, native fixture services, mailbox writes/live testing, any operational recovery or credential change, deletion and publication. The only publishing destination remains the private RenzSarucam/ONUS repository, with no push authorized.
 
 ## Release candidate and isolation
 
