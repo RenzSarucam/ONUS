@@ -217,6 +217,22 @@ _COLLAPSE_REMEDIATION = (
 # open-ended, tool-generated, hundreds of distinct checks) are deliberately
 # NOT here and still go through the AI pass; see _SYSTEM_PROMPT instead.
 _TYPE_REMEDIATION = {
+    "tls_session_observation": (
+        "One certificate-verified TLS session recorded the negotiated protocol, cipher, "
+        "certificate fingerprint and validity window. Coverage is limited to that session.",
+        "Retain the observation in the assessment record. Maintain certificate renewal and TLS "
+        "policy through routine review. Broader protocol and cipher coverage requires additional authorized testing.",
+    ),
+    "advertised_server": (
+        "The recognized product name comes from an HTTP response header. Confirm the software "
+        "and version with the application owner before assigning product vulnerabilities.",
+        "Maintain an owner-verified inventory and review vendor advisories after confirming the installed version.",
+    ),
+    "advertised_x_powered_by": (
+        "The recognized product name comes from an HTTP response header. Confirm the software "
+        "and version with the application owner before assigning product vulnerabilities.",
+        "Maintain an owner-verified inventory and review vendor advisories after confirming the installed version.",
+    ),
     # --- enumeration.py ---
     'exposed_sensitive_file': (
         "A file that should never be reachable from the internet - things "
