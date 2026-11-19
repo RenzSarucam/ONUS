@@ -3,6 +3,32 @@
 A reviewer can exercise this plan on disposable synthetic data. Live acceptance is pending. Obtain operator approval before starting or recreating services, applying mounted changes, changing credentials or running a lab job.
 
 
+
+## Developer report implementation, 19 November 2026
+
+Commit 0e6da8d4e3072457aad17b4d097e64fe879f31de adds copied-content sanitization to the primary PDF and imported-evidence supplement. Recognized Authorization/Cookie headers, password/access-token/session-token/API-key fields, URL user credentials and email addresses are redacted. Raw database evidence is preserved. The primary PDF now carries its scan/report ID and explicit review limitations. This is pattern-based redaction, with residual risk from other personal data and secrets in unsupported formats. A human review remains required before developer distribution. Application identity, operator attribution and durable testing-window fields remain incomplete in the main report model.
+
+Changed implementation files are backend/reports/sanitization.py, backend/reports/generator.py, backend/reports/evidence.py, backend/reports/templates/report.html and backend/tests/test_report_sanitization.py. Documentation updates cover README.md and the three handoff documents. This work does not establish eight-module acceptance.
+
+Latest automated evidence is **315 pytest passed, 0 failed, 6 skipped**, 32 passing subtests and 59 warnings. Five Node/browser tests passed, 0 failed, 0 skipped. Seven new tests check credential/email redaction, preservation of source records and extracted PDF identity and limitations. Native service tests remain skipped. Logs are D:/onus-publication-checks/developer-report-full.txt and developer-report-browser.txt.
+
+| Module | Implementation | Offline functional evidence | Containment | Lab | Persistence/API | Dashboard | PDF | Blockers |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Headers | Guarded live handler enabled | Synthetic findings and error handling PASS | Guarded transport fixtures PASS, runtime PENDING | PENDING | Existing synthetic coverage, native PENDING | Existing status interface, full stack PENDING | Fixture PASS | Approved startup and live acceptance |
+| SSL/TLS | Imported capture and trusted in-memory session | Positive parsing and certificate checks PASS | Wrong host and scope rejection PASS, live PENDING | PENDING | WASM and mocked API PASS, native PENDING | Imported supplement fixture PASS | Fixture PASS | Job-bound live collection, budgets and cancellation |
+| Technology | Imported header analysis | Positive sanitized advertised-product findings PASS | Scope rejection PASS, live PENDING | PENDING | WASM and mocked API PASS, native PENDING | Imported supplement fixture PASS | Fixture PASS | Independently contained live transport |
+| Recon | Registered, restricted | Execution refusal only | Independent live egress PENDING | PENDING | Positive results PENDING | Registration only | Positive results PENDING | DNS/subprocess connection control |
+| OWASP | Registered, restricted | Execution refusal only | Independent live egress PENDING | PENDING | Positive results PENDING | Registration only | Positive results PENDING | Bounded active checks and authorization |
+| Nuclei | Registered, restricted | Execution refusal only | Independent live egress PENDING | PENDING | Positive results PENDING | Registration only | Positive results PENDING | Reviewed template isolation and total budgets |
+| FFUF | Registered, restricted | Execution refusal only | Independent live egress PENDING | PENDING | Positive results PENDING | Registration only | Positive results PENDING | Destination enforcement and termination |
+| Web Scan | Registered, restricted | Execution refusal only | Independent live egress PENDING | PENDING | Positive results PENDING | Registration only | Positive results PENDING | Browser/tool egress and control-service isolation |
+
+Docker inspection again found six running operational containers, PostgreSQL/Redis healthy, and ZAP exited 255. No operational recovery was attempted. Candidate images remain missing for API/worker, frontend and Mailpit. Static acceptance topology and fresh project/port checks passed. Startup preflight exited 1 pending those three images. Current physical free space is C: 11.29 GiB, D: 15.67 GiB. The 6?10 GiB build allowance remains an estimate, subject to the existing reserve and actual peak measurement. Runtime concurrency under Docker's four vCPUs and 7.706 GiB RAM remains untested.
+
+The controlled guide contains the exact digest-qualified acquisition/build commands, startup sequence and volume-preserving rollback. Image acquisition/build approval must precede that work. Native fixture services and isolated startup require separate approval. The later Juice Shop Quick test requires exact target/mode/budget approval. No production site is included. Seven restricted collectors remain disabled pending independent containment.
+
+The full eight-module objective is INCOMPLETE. Readiness for fellow developers' applications is PENDING module containment, authorized native acceptance, report metadata completion and review of residual redaction risks. Public/internal deployment release gates remain FAIL. No build, pull, operational migration, live scan or push occurred.
+
 ## Docker recovery assessment, 19 November 2026
 
 The Docker Linux engine is verified available at this assessment. Docker Desktop 4.99.0 and engine 29.9.3 responded through desktop-linux and npipe:////./pipe/dockerDesktopLinuxEngine. The docker-desktop WSL2 distribution, WslService, Desktop UI and backend processes were running. A separate com.docker.service registration was absent. The responding engine demonstrates availability despite that absence.

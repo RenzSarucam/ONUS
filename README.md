@@ -2,6 +2,15 @@
 
 This clean-history package contains the operator dashboard, API, database migrations, authorization checks, guarded HTTP header assessment, deterministic risk scoring and PDF reporting. All eight module IDs are registered. Recon, Web Scan, TLS, OWASP, Technology Fingerprint, Nuclei and Enumeration return a restricted or denied outcome at worker admission. The package has no executable integrations for those seven modules. The accepted input registry example is empty. This branch is for isolated offline review.
 
+
+## Current implementation and acceptance limits
+
+The current reporting pipeline redacts recognized credential/email patterns in copied PDF content and shows report identity and assessment limitations. Review exported PDFs for other private application data before sharing.
+
+Security Headers has a guarded live handler. SSL/TLS and Technology Fingerprint produce imported-evidence supplements and have successful offline fixtures. Recon, OWASP, Nuclei, FFUF and Web Scan have registration and execution gates with positive execution pending. All eight require authorized lab acceptance before the complete platform objective can be claimed.
+
+Latest regression selection has 315 pytest passes, six service-dependent skips, and five browser/form test passes. Native PostgreSQL concurrency, restore and real Mailpit login remain pending. See docs/CONTROLLED_LOCAL_ACCEPTANCE.md for image acquisition, build, startup and rollback commands. Image pulls/builds, disposable services and lab traffic require operator approval. No new GitHub publication is authorized.
+
 ## Run the backend checks
 
 From the project root, generate short-lived fixture values in PowerShell. The Compose service has no network or host ports. Building the image requires dependency access and sufficient Docker storage.
