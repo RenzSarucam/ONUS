@@ -1,9 +1,15 @@
 ARG PYTHON_BASE=python:3.11-slim
+FROM scratch AS dependency_archives
 FROM ${PYTHON_BASE}
+ARG REQUIRE_ACCEPTANCE_ARCHIVES=0
+LABEL io.onus.acceptance.component="api"
 RUN apt-get update && apt-get install -y --no-install-recommends openssl libpango-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY backend/requirements*.txt /app/backend/
-RUN pip install --no-cache-dir -r backend/requirements-dev.txt
+COPY backend/requirements*.txt backend/requirements-acceptance.lock /app/backend/
+RUN --mount=type=bind,from=dependency_archives,target=/archives \
+    if [ "$REQUIRE_ACCEPTANCE_ARCHIVES" = 1 ]; then \
+      pip install --no-cache-dir --no-index --only-binary=:all: --require-hashes --find-links=/archives -r backend/requirements-acceptance.lock; \
+    else pip install --no-cache-dir -c backend/requirements-sqlalchemy.txt -r backend/requirements-dev.txt; fi
 COPY backend /app/backend
 COPY migrations /app/migrations
 COPY alembic.ini /app/

@@ -65,6 +65,16 @@ def topology(config, project):
         raise ValueError("Pre-approval registry must be empty")
 
 
+def verify_candidate_image(image, role, revision):
+    if (image.get("Os"), image.get("Architecture")) != ("linux", "amd64"):
+        raise ValueError("Acceptance image must match linux/amd64")
+    if role in ("APP", "FRONT"):
+        labels = image["Config"].get("Labels") or {}
+        component = "api" if role == "APP" else "frontend"
+        if labels.get("org.opencontainers.image.revision") != revision or labels.get("io.onus.acceptance.component") != component:
+            raise ValueError("Candidate image revision or component mismatch")
+
+
 def check():
     env = os.environ.copy()
     issues = []
@@ -108,11 +118,17 @@ def check():
         endpoint = ctx["Endpoints"]["docker"]["Host"]
     if not endpoint.startswith(("unix:///", "npipe:////./pipe/")):
         raise ValueError("A local Docker endpoint is required")
+    revision = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
     for name, reference in supplied:
         if not re.search(r"(?:^|@)sha256:[0-9a-f]{64}$", reference):
             issues.append("Select an immutable local image for " + name)
-        elif subprocess.run(["docker", "image", "inspect", reference], capture_output=True).returncode:
-            issues.append("Selected image is missing for " + name)
+        else:
+            inspected = subprocess.run(["docker", "image", "inspect", reference], capture_output=True, encoding="utf-8")
+            if inspected.returncode:
+                issues.append("Selected image is missing for " + name)
+            else:
+                role = name.removeprefix("ONUS_ACCEPTANCE_").removesuffix("_IMAGE")
+                verify_candidate_image(json.loads(inspected.stdout)[0], role, revision)
     label = "label=com.docker.compose.project=" + project
     if docker("ps", "-aq", "--filter", label):
         issues.append("Project already has containers")

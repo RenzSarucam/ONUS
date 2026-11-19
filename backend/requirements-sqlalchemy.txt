@@ -1,0 +1,4 @@
+# Official release artifacts for the acceptance image and Windows fixture host.
+# Other interpreter/platform combinations resolve the exact requirements.txt pin normally.
+SQLAlchemy @ https://files.pythonhosted.org/packages/85/15/0c9ca267aadfcf2787aa27dc7c963289540fb86696ea8fb6ad29a22a1e56/sqlalchemy-2.0.57-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl#sha256=21ad7dc7ed00a05bd3d179cb9bba85dc4181b04342052d9ce81d9305bfdbf9c6 ; sys_platform == "linux" and platform_machine == "x86_64" and python_version == "3.11" and platform_python_implementation == "CPython"
+SQLAlchemy @ https://files.pythonhosted.org/packages/c9/72/406430db968b16104bb4132fc6394d279e1e96b36994200879f76eb8da52/sqlalchemy-2.0.57-cp312-cp312-win_amd64.whl#sha256=4972e01af81b72b78e335735eddf9d4ef8980eca1e8364552715991a454eea97 ; sys_platform == "win32" and platform_machine == "AMD64" and python_version == "3.12" and platform_python_implementation == "CPython"
