@@ -16,7 +16,7 @@ PORTS = (23000, 23025)
 
 
 def docker(*args, env=None):
-    result = subprocess.run(["docker", *args], env=env, capture_output=True, text=True)
+    result = subprocess.run(["docker", *args], env=env, capture_output=True, encoding="utf-8")
     if result.returncode:
         raise RuntimeError("Docker read-only query failed: " + args[0])
     return result.stdout.strip()

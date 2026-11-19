@@ -22,7 +22,7 @@ x-app: &app
   pull_policy: never
   user: "1000:1000"
   read_only: true
-  tmpfs: [/tmp:size=192m,mode=1777]
+  tmpfs: ["/tmp:size=192m,mode=1777"]
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
   cpus: 1

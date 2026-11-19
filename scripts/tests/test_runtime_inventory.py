@@ -14,8 +14,14 @@ def fixture():
                    "com.docker.compose.project": project}}, "State": {"Running": name != "migrate",
                    "Status": "exited" if name == "migrate" else "running", "ExitCode": 0},
                    "NetworkSettings": {"Networks": {n["Name"]: {} for n in networks if name in n["Containers"]}},
+                   "HostConfig": {"PortBindings": {}},
                    "Mounts": [{"Name": project + "_pgdata", "Destination": "/var/lib/postgresql/data"}]
                    if name == "postgres" else []} for name in sorted(set.union(*MEMBERS.values()) | {"migrate"})]
+    for c in containers:
+        service = c["Config"]["Labels"]["com.docker.compose.service"]
+        if service in ("frontend", "mail"):
+            target, published = (3000, 23000) if service == "frontend" else (8025, 23025)
+            c["NetworkSettings"]["Ports"] = {str(target) + "/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(published)}]}
     return project, networks, containers
 
 
@@ -37,3 +43,11 @@ def test_reject_foreign_resources(broken):
         by_id["migrate"]["State"]["ExitCode"] = 1
     with pytest.raises(ValueError):
         verify(project, nets, containers)
+
+
+def test_effective_host_binding_required():
+    project, networks, containers = fixture()
+    frontend = next(c for c in containers if c["Id"] == "frontend")
+    frontend["NetworkSettings"]["Ports"]["3000/tcp"] = []
+    with pytest.raises(ValueError):
+        verify(project, networks, containers)

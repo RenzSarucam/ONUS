@@ -28,6 +28,7 @@ class TopologyTests(unittest.TestCase):
 
     def test_rendered_deny_all_profile(self):
         topology(self.config, self.project)
+        self.assertEqual(self.config["services"]["migrate"]["tmpfs"], ["/tmp:size=192m,mode=1777"])
 
     def test_reject_external_volume(self):
         config = copy.deepcopy(self.config)

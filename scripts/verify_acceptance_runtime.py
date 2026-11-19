@@ -32,6 +32,10 @@ def verify(project, networks, containers):
             raise ValueError("Unexpected container connectivity")
     if set(services) != set.union(*MEMBERS.values()) | {"migrate"}:
         raise ValueError("Incomplete acceptance stack")
+    for service, target, published in (("frontend", 3000, 23000), ("mail", 8025, 23025)):
+        ports = services[service]["NetworkSettings"].get("Ports", {})
+        if ports.get(str(target) + "/tcp") != [{"HostIp": "127.0.0.1", "HostPort": str(published)}]:
+            raise ValueError("Effective loopback publishing unavailable for " + service)
     for n in networks:
         peers = set()
         for identity in n["Containers"]:
