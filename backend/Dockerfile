@@ -3,7 +3,13 @@ FROM scratch AS dependency_archives
 FROM ${PYTHON_BASE}
 ARG REQUIRE_ACCEPTANCE_ARCHIVES=0
 LABEL io.onus.acceptance.component="api"
-RUN apt-get update && apt-get install -y --no-install-recommends openssl libpango-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+COPY backend/acceptance.sources /tmp/acceptance.sources
+RUN if [ "$REQUIRE_ACCEPTANCE_ARCHIVES" = 1 ]; then \
+      . /etc/os-release && test "$VERSION_CODENAME" = trixie && \
+      rm -f /etc/apt/sources.list.d/debian.sources && \
+      test ! -s /etc/apt/sources.list && \
+      cp /tmp/acceptance.sources /etc/apt/sources.list.d/debian.sources; \
+    fi && apt-get update && apt-get install -y --no-install-recommends openssl libpango-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY backend/requirements*.txt backend/requirements-acceptance.lock /app/backend/
 RUN --mount=type=bind,from=dependency_archives,target=/archives \
