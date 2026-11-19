@@ -140,3 +140,53 @@ docker volume inspect "${project}_pgdata" --format '{{.Name}}'
 ```
 
 This preserves the new volume for review. Obtain separate approval to delete that volume after verifying its original ID/name, project label, zero mounts and retained evidence. Preserve existing volumes, operational images and backups. Stop before any shared-stack change or publication.
+
+## Acceptance prerequisite update, 19 November 2026
+
+Use the committed setup script in a dedicated PowerShell session. It selects a unique project, independent process-local secrets, a synthetic operator and the inspected immutable infrastructure references. Keep this session through teardown. The last live Docker query failed because its Linux-engine pipe disappeared. Obtain operator direction on Docker availability before attempting resource creation. No engine restart is authorized by this procedure.
+
+The staged archive directory is private local material, excluded from Git. It contains 475 verified files totaling 297,386,473 bytes. The Linux CPython 3.11 wheels total 59,896,157 bytes compressed and 181,781,254 bytes expanded. The unchanged npm lock installed 390 host packages offline. Host package installation and a Linux wheel dry-run passed. Linux npm native installation and the Dockerfiles still require an approved build. The new Python acceptance lock freezes versions and archive hashes for Linux amd64 Python 3.11.3 or later within 3.11. The default apt repositories still move. Byte-identical image rebuilds require an independently verified apt snapshot or captured package artifacts. Do not claim those builds passed.
+
+The proposed image acquisitions are the pinned Python base, Node base and Mailpit references in scripts/setup_acceptance.ps1. The registry metadata measured 45,603,297, 48,356,157 and 15,106,405 compressed layer bytes respectively. These values exclude unpacked snapshots and BuildKit overhead. No image was pulled. PostgreSQL, Redis and Juice Shop were already locally available at the earlier inspection.
+
+A planning allowance for sequential builds is 6–10 GiB additional physical space on D, consisting of 0.5–1 GiB bases/Mailpit and extraction, 1–2 GiB new candidate snapshots, 1–2 GiB intermediates/npm cache/temp, 0.5–1 GiB synthetic DB/log/restore allowance, 0.5–1 GiB transfer/snapshot overhead, and 2 GiB retained contingency. These are estimates with overlapping shared layers, rounded upward to the 6–10 GiB range. Existing operational images remain allocated in the measured baseline. Existing disk safety thresholds and any larger rollback reserve take precedence. Physical free space was about 15.66 GiB on D after fixture downloads. Approval still requires current host free space and the existing threshold to cover the upper estimate plus the operator's reserve. RAM coexistence at the 4 GiB aggregate candidate limit remains untested on the 7.706 GiB Docker VM.
+
+After capacity and acquisition approval, from D:/ONUS-publication:
+
+```powershell
+. ./scripts/setup_acceptance.ps1
+docker pull --platform linux/amd64 $env:ONUS_PYTHON_BASE
+docker pull --platform linux/amd64 $env:ONUS_NODE_BASE
+docker pull --platform linux/amd64 $env:ONUS_ACCEPTANCE_MAIL_IMAGE
+$rev = git rev-parse HEAD
+$archives = 'D:/onus-acceptance-archives-r2'
+docker build --platform linux/amd64 --pull=false --build-context "dependency_archives=$archives" --build-arg REQUIRE_ACCEPTANCE_ARCHIVES=1 --build-arg "PYTHON_BASE=$env:ONUS_PYTHON_BASE" --label "org.opencontainers.image.revision=$rev" -t "onus-review-api:$rev" -f backend/Dockerfile .
+if ($LASTEXITCODE) { throw 'API build failed' }
+docker build --platform linux/amd64 --pull=false --build-context "dependency_archives=$archives" --build-arg REQUIRE_ACCEPTANCE_ARCHIVES=1 --build-arg "NODE_BASE=$env:ONUS_NODE_BASE" --build-arg NEXT_INTERNAL_API_URL=http://backend:8000 --label "org.opencontainers.image.revision=$rev" -t "onus-review-web:$rev" -f frontend/Dockerfile frontend
+if ($LASTEXITCODE) { throw 'Frontend build failed' }
+$env:ONUS_ACCEPTANCE_APP_IMAGE = docker image inspect "onus-review-api:$rev" --format '{{.Id}}'
+$env:ONUS_ACCEPTANCE_FRONT_IMAGE = docker image inspect "onus-review-web:$rev" --format '{{.Id}}'
+python scripts/check_acceptance.py
+if ($LASTEXITCODE) { throw 'Preflight pending' }
+```
+
+The named archive context overrides the empty dependency_archives stage. Docker documents this behavior in https://docs.docker.com/reference/cli/docker/buildx/build/. Build one image at a time and record actual peak host space and memory. Verify all image labels, registry hashes and source commit before the separate startup decision. Base image or dependency download failure stops the sequence.
+
+After separate startup approval and a fully passing current preflight:
+
+```powershell
+$project = $env:ONUS_ACCEPTANCE_PROJECT
+docker compose --env-file NUL -p $project -f compose.acceptance.yaml --profile lab up -d --no-build --pull never
+if ($LASTEXITCODE) { throw 'Inspect partial startup' }
+python scripts/verify_acceptance_runtime.py
+```
+
+This creates eight containers including migration, five internal networks and one new project volume. Configured ceilings total 4096 MiB, 7 CPU quota units sharing four vCPUs, and 896 PIDs. Only ports 23000 and 23025 on loopback are published. Before rollback compare exact recorded project resource IDs, scan/task state and volume identity. The proposed stop preserves the candidate volume:
+
+```powershell
+docker compose --env-file NUL -p $project -f compose.acceptance.yaml --profile lab ps -a
+docker compose --env-file NUL -p $project -f compose.acceptance.yaml --profile lab down
+docker volume inspect "${project}_pgdata"
+```
+
+Any volume deletion, operational migration, credential rotation, lab scan or push requires its own approval. The native PostgreSQL integration runner and concurrent import test remain pending approval to create their disposable services. The expanded offline runner is python scripts/test_backend_offline.py with a host-installed requirements-dev environment and WeasyPrint native dependencies. It permits ephemeral test-owned loopback listeners and denies other Python TCP destinations.
