@@ -43,7 +43,7 @@ export function EvidenceSupplement({ scanId }: { scanId: string }) {
   return <details className="mb-5 rounded-md border border-line p-4">
     <summary>Imported evidence supplement</summary>
     {saved ? <p className="mt-3">
-      {saved.domain} · captured {saved.observed_at} · {saved.status} coverage · {saved.findings.length} findings.
+      {saved.domain} Â· captured {saved.observed_at} Â· {saved.status} coverage Â· {saved.findings.length} findings.
       {' '}<a href={endpoint + '?pdf=true'} download>Download supplement PDF</a>
     </p> : <div className="mt-3 grid gap-2">
       <label>Authorized JSON capture (16 KiB maximum)
