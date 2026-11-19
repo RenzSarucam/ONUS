@@ -4,6 +4,17 @@ This clean-history package contains the operator dashboard, API, database migrat
 
 
 
+
+## Windows loopback acceptance
+
+The acceptance Compose profile uses a non-root fixed-upstream ingress for 127.0.0.1 ports 23000 and 23025. Frontend and Mailpit retain internal-only memberships. The original five networks remain internal, with one added edge network used exclusively by ingress. Worker, lab, database and broker have no membership on edge. Candidate totals are nine containers including migration, six networks, 4224 MiB configured RAM, 7.5 CPU quota units and 960 PIDs.
+
+Windows Edge passed actual signup, Mailpit OTP, password login, logout/revocation, a scoped Juice Shop Quick job and report PDF download. Current full host regression has 321 passes and six service skips. Fresh native integration passed six tests and restored seven tables/two reports. The Quick trial stored five header findings and risk score 3, with TLS/Technology correctly skipped. These runs overlap and counts must remain separate.
+
+The Technology Fingerprint collector candidate has positive fixture tests for one guarded request, bounded headers, redirect/error denial and authorization rechecks. Its worker gate remains disabled. SSL/TLS and Technology imported evidence remain separately labelled. All seven live restricted collectors still need independent acceptance. The eight-scanner objective remains incomplete.
+
+Use scripts/verify_acceptance_runtime.py and scripts/fixtures/browser-login.mjs --approved-disposable-login, optionally followed by --approved-lab-quick for the operator-approved local trial. The optional trial requires an unexpired local lab registry, a fresh synthetic allowlisted account and a private ONUS_ACCEPTANCE_EVIDENCE_DIR. Preserve the acceptance session and PostgreSQL volume. Check queue work before project-specific stop/recreation. The source changes reuse existing verified images for ingress, with its script mounted as a read-only Compose config.
+
 ## Approved candidate build and test status, 19 November 2026
 
 API/worker and frontend images built at source 0df5564 after fixing TSX encoding. Native PostgreSQL/Redis/Celery tests passed all six cases, including concurrent imports and backup/restore. Current full host tests passed 316 with six service skips. Built API image tests passed 300 with six skips. Five browser fixtures passed. Counts overlap.
