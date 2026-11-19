@@ -25,6 +25,7 @@ def docker(*args, env=None):
 def topology(config, project):
     services = config["services"]
     expected = {
+        "ingress": {"edge", "dashboard", "mail"},
         "postgres": {"database"}, "redis": {"broker"}, "migrate": {"database"},
         "backend": {"database", "broker", "dashboard", "mail"}, "worker": {"database", "broker", "lab"},
         "frontend": {"dashboard"}, "mail": {"mail"}, "juice-shop": {"lab"},
@@ -33,11 +34,11 @@ def topology(config, project):
         raise ValueError("Unexpected service memberships")
     networks = config["networks"]
     if set(networks) != set.union(*expected.values()) or any(
-        not net.get("internal") or net.get("external") or net["name"] != f"{project}_{key}"
+        net.get("internal", False) != (key != "edge") or net.get("external") or net["name"] != f"{project}_{key}"
         for key, net in networks.items()
     ):
         raise ValueError("A network is external or outside the isolated project")
-    for name in ("worker", "migrate", "backend"):
+    for name in ("worker", "migrate", "backend", "ingress"):
         service = services[name]
         if (service.get("user") != "1000:1000" or not service.get("read_only")
                 or "ALL" not in service.get("cap_drop", [])
@@ -55,9 +56,9 @@ def topology(config, project):
         raise ValueError("Unexpected service mount")
     ports = [(name, port.get("host_ip"), int(port["published"]), int(port["target"]))
              for name, service in services.items() for port in service.get("ports", [])]
-    if sorted(ports) != [("frontend", "127.0.0.1", 23000, 3000), ("mail", "127.0.0.1", 23025, 8025)]:
+    if sorted(ports) != [("ingress", "127.0.0.1", 23000, 8080), ("ingress", "127.0.0.1", 23025, 8081)]:
         raise ValueError("Unexpected host port")
-    if len({services[name]["image"] for name in ("backend", "migrate", "worker")}) != 1:
+    if len({services[name]["image"] for name in ("backend", "migrate", "worker", "ingress")}) != 1:
         raise ValueError("Candidate backend images differ")
     if any(s.get("pull_policy") != "never" or s.get("privileged") for s in services.values()):
         raise ValueError("Unexpected service privileges or pull policy")

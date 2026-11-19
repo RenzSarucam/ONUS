@@ -92,11 +92,27 @@ services:
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
+  ingress:
+    image: ${ONUS_ACCEPTANCE_APP_IMAGE:?select candidate image}
+    pull_policy: never
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    command: [python, /ingress.py]
+    configs:
+      - source: ingress
+        target: /ingress.py
+    ports: ["127.0.0.1:23000:8080", "127.0.0.1:23025:8081"]
+    networks: [edge, dashboard, mail]
+    depends_on: [frontend, mail]
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
   frontend:
     image: ${ONUS_ACCEPTANCE_FRONT_IMAGE:?select locally built candidate frontend}
     pull_policy: never
     user: "1000:1000"
-    ports: ["127.0.0.1:23000:3000"]
     networks: [dashboard]
     mem_limit: 512m
     cpus: 1
@@ -104,7 +120,6 @@ services:
   mail:
     image: ${ONUS_ACCEPTANCE_MAIL_IMAGE:?select a reviewed local Mailpit image}
     pull_policy: never
-    ports: ["127.0.0.1:23025:8025"]
     networks: [mail]
     mem_limit: 128m
     cpus: 0.5
@@ -121,6 +136,8 @@ services:
     pids_limit: 128
 
 configs:
+  ingress:
+    file: ./scripts/acceptance_ingress.py
   init_review_role:
     file: ./scripts/init_acceptance_role.sql
   registry:
@@ -128,6 +145,7 @@ configs:
 volumes:
   pgdata: {}
 networks:
+  edge: {internal: false}
   dashboard: {internal: true}
   database: {internal: true}
   broker: {internal: true}

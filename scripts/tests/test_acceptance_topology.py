@@ -50,6 +50,6 @@ class TopologyTests(unittest.TestCase):
 
     def test_reject_non_loopback_port(self):
         config = copy.deepcopy(self.config)
-        config["services"]["frontend"]["ports"][0]["host_ip"] = "0.0.0.0"
+        config["services"]["ingress"]["ports"][0]["host_ip"] = "0.0.0.0"
         with self.assertRaises(ValueError):
             topology(config, self.project)

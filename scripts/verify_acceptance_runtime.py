@@ -6,9 +6,9 @@ import sys
 
 from check_acceptance import docker
 
-MEMBERS = {"dashboard": {"frontend", "backend"}, "database": {"postgres", "backend", "worker"},
-           "broker": {"redis", "backend", "worker"}, "mail": {"mail", "backend"},
-           "lab": {"juice-shop", "worker"}}
+MEMBERS = {"dashboard": {"frontend", "backend", "ingress"}, "database": {"postgres", "backend", "worker"},
+           "broker": {"redis", "backend", "worker"}, "mail": {"mail", "backend", "ingress"},
+           "lab": {"juice-shop", "worker"}, "edge": {"ingress"}}
 
 
 def verify(project, networks, containers):
@@ -32,7 +32,7 @@ def verify(project, networks, containers):
             raise ValueError("Unexpected container connectivity")
     if set(services) != set.union(*MEMBERS.values()) | {"migrate"}:
         raise ValueError("Incomplete acceptance stack")
-    for service, target, published in (("frontend", 3000, 23000), ("mail", 8025, 23025)):
+    for service, target, published in (("ingress", 8080, 23000), ("ingress", 8081, 23025)):
         ports = services[service]["NetworkSettings"].get("Ports", {})
         if ports.get(str(target) + "/tcp") != [{"HostIp": "127.0.0.1", "HostPort": str(published)}]:
             raise ValueError("Effective loopback publishing unavailable for " + service)
@@ -42,7 +42,7 @@ def verify(project, networks, containers):
             if identity not in by_id:
                 raise ValueError("Foreign peer on acceptance network")
             peers.add(by_id[identity]["Config"]["Labels"]["com.docker.compose.service"])
-        if not n["Internal"] or peers != MEMBERS[n["Name"][len(project) + 1:]]:
+        if (n["Internal"] != (n["Name"] != project + "_edge")) or peers != MEMBERS[n["Name"][len(project) + 1:]]:
             raise ValueError("Unexpected live network peers")
     mounts = [m for m in services["postgres"]["Mounts"] if m["Destination"] == "/var/lib/postgresql/data"]
     if len(mounts) != 1 or mounts[0].get("Name") != project + "_pgdata":
@@ -59,8 +59,8 @@ def main():
     label = "label=com.docker.compose.project=" + project
     ids = docker("ps", "-aq", "--filter", label).splitlines()
     nets = docker("network", "ls", "-q", "--filter", label).splitlines()
-    if len(ids) != 8 or len(nets) != 5:
-        raise ValueError("Expected eight project containers and five networks")
+    if len(ids) != 9 or len(nets) != 6:
+        raise ValueError("Expected nine project containers and six networks")
     verify(project, json.loads(docker("network", "inspect", *nets)), json.loads(docker("inspect", *ids)))
     print("PASS project identity, migration exit, network memberships and database mount")
 

@@ -8,7 +8,7 @@ from verify_acceptance_runtime import MEMBERS, verify
 
 def fixture():
     project = "onus-acceptance-fixture"
-    networks = [{"Name": project + "_" + name, "Internal": True,
+    networks = [{"Name": project + "_" + name, "Internal": name != "edge",
                  "Containers": {peer: {} for peer in peers}} for name, peers in MEMBERS.items()]
     containers = [{"Id": name, "Config": {"Labels": {"com.docker.compose.service": name,
                    "com.docker.compose.project": project}}, "State": {"Running": name != "migrate",
@@ -19,9 +19,10 @@ def fixture():
                    if name == "postgres" else []} for name in sorted(set.union(*MEMBERS.values()) | {"migrate"})]
     for c in containers:
         service = c["Config"]["Labels"]["com.docker.compose.service"]
-        if service in ("frontend", "mail"):
-            target, published = (3000, 23000) if service == "frontend" else (8025, 23025)
-            c["NetworkSettings"]["Ports"] = {str(target) + "/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(published)}]}
+        if service == "ingress":
+            c["NetworkSettings"]["Ports"] = {
+                "8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "23000"}],
+                "8081/tcp": [{"HostIp": "127.0.0.1", "HostPort": "23025"}]}
     return project, networks, containers
 
 
@@ -47,7 +48,7 @@ def test_reject_foreign_resources(broken):
 
 def test_effective_host_binding_required():
     project, networks, containers = fixture()
-    frontend = next(c for c in containers if c["Id"] == "frontend")
-    frontend["NetworkSettings"]["Ports"]["3000/tcp"] = []
+    frontend = next(c for c in containers if c["Id"] == "ingress")
+    frontend["NetworkSettings"]["Ports"]["8080/tcp"] = []
     with pytest.raises(ValueError):
         verify(project, networks, containers)

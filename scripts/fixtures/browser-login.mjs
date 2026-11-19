@@ -8,14 +8,17 @@ const base = 'http://127.0.0.1:23000'
 const mail = 'http://127.0.0.1:23025'
 const project = process.env.ONUS_ACCEPTANCE_PROJECT
 assert.match(project || '', /^onus-acceptance-[a-z0-9][a-z0-9-]{0,42}$/)
-assert.deepEqual(process.argv.slice(2), ['--approved-disposable-login'])
+const args = process.argv.slice(2)
+assert.ok(JSON.stringify(args) === JSON.stringify(['--approved-disposable-login']) ||
+  JSON.stringify(args) === JSON.stringify(['--approved-disposable-login', '--approved-lab-quick']))
+const quick = args.includes('--approved-lab-quick')
 const email = process.env.ONUS_ACCEPTANCE_EMAIL || ''
 assert.match(email, /^[a-z0-9._+-]+@fixture\.(example|invalid)$/i)
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
 assert.ok(!process.env.DOCKER_HOST, 'Use a local Docker context')
 const context = JSON.parse(docker('context', 'inspect', docker('context', 'show')))[0]
 assert.match(context.Endpoints.docker.Host, /^(npipe:\/\/\/\/\.\/pipe\/|unix:\/\/\/)/)
-for (const [service, port, target] of [['frontend',23000,3000], ['mail',23025,8025]]) {
+for (const [service, port, target] of [['ingress',23000,8080], ['ingress',23025,8081]]) {
   const id = docker('ps','-q','--filter','label=com.docker.compose.project=' + project,
     '--filter','label=com.docker.compose.service=' + service)
   assert.match(id, /^[a-f0-9]{12,64}$/)
@@ -71,6 +74,38 @@ try {
   await page.waitForURL(base + '/scans')
   const next = (await ctx.cookies(base)).find(c => c.name === 'onus_acceptance_session')
   assert.ok(next?.httpOnly && next.value !== cookie.value)
+  if (quick) {
+    const result = await ctx.request.post(base + '/api/scan', {data:{
+      domain:'juiceshop.test', authorized:true, mode:'quick'}, maxRedirects:0})
+    assert.equal(result.status(), 202)
+    const identity = (await result.json()).job_id
+    await page.goto(base + '/scan/' + identity + '/status')
+    const states = []
+    let status
+    for (let attempt=0; attempt<90; attempt++) {
+      const response = await ctx.request.get(base + '/api/scan/' + identity + '/status', {maxRedirects:0})
+      assert.equal(response.status(), 200)
+      status = await response.json()
+      states.push(status.status)
+      if (['complete','failed','cancelled','awaiting_user_decision'].includes(status.status)) break
+      await delay(1000)
+    }
+    assert.equal(status.status, 'complete')
+    assert.deepEqual(status.modules, {headers:'complete',ssl_tls:'skipped',tech_fingerprint:'skipped'})
+    const response = await ctx.request.get(base + '/api/scan/' + identity + '/findings', {maxRedirects:0})
+    assert.equal(response.status(), 200)
+    const findings = await response.json()
+    assert.ok(findings.findings.length > 0)
+    await page.goto(base + '/scan/' + identity + '/report')
+    await page.getByText('Loading findings').waitFor({state:'hidden'})
+    const [download] = await Promise.all([
+      page.waitForEvent('download'), page.getByRole('link', {name:'Download PDF', exact:true}).click()])
+    const folder = process.env.ONUS_ACCEPTANCE_EVIDENCE_DIR
+    assert.ok(folder, 'Use a private evidence directory')
+    await download.saveAs(folder + '/browser-lab-report.pdf')
+    console.log('PASS browser lab Quick', JSON.stringify({identity,states,modules:status.modules,
+      findings:findings.findings.length,risk:findings.risk_score,download:download.suggestedFilename()}))
+  }
   assert.equal((await ctx.request.post(base + '/api/auth/logout', {maxRedirects:0})).status(), 200)
   console.log('PASS disposable browser signup, mailbox OTP, revoked cookie replay and password reauthentication')
 } finally {
