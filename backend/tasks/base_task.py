@@ -62,7 +62,9 @@ def module_execution_available(module: str) -> bool:
     """Implementation available in this profile; each job still requires authorization."""
     return settings.SCANNER_BACKEND == "local" and (module == "headers" or
             (module == "tech_fingerprint" and os.environ.get("ONUS_SHARED_TECH") == "1") or
-            (module == "ssl_tls" and os.environ.get("ONUS_TLS_FIXTURE") == "1"))
+            (module == "ssl_tls" and os.environ.get("ONUS_TLS_FIXTURE") == "1") or
+            (module in ("recon", "owasp") and os.environ.get("ONUS_CONTAINED_WEB") == "1"
+             and os.environ.get("ONUS_LAB_FULL") == "1"))
 
 
 def module_ids_for_mode(mode: str) -> list:

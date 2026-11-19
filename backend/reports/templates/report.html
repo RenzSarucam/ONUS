@@ -726,6 +726,7 @@ h3 {
         {% if m.status == 'success' %}<span class="tag tag-success" style="margin-left:0;">Success</span>
         {% elif m.status == 'partial' %}<span class="tag tag-partial" style="margin-left:0;">Partial</span>
         {% else %}<span class="tag tag-fail" style="margin-left:0;">{{ m.status | title }}</span>{% endif %}
+        {% if m.not_assessed %}<br/><span class="faint" style="font-size:7pt;">Not assessed: {{ m.not_assessed | join(", ") }}</span>{% endif %}
         {% if m.error %}<br/><span class="faint" style="font-size:7pt;">{{ m.error }}</span>{% endif %}
       </td>
       <td class="mono">{{ m.finding_count }}</td>

@@ -217,6 +217,30 @@ _COLLAPSE_REMEDIATION = (
 # open-ended, tool-generated, hundreds of distinct checks) are deliberately
 # NOT here and still go through the AI pass; see _SYSTEM_PROMPT instead.
 _TYPE_REMEDIATION = {
+    "approved_dns_observation": (
+        "The approved hostname resolved to the recorded addresses during this assessment. "
+        "Coverage is limited to approved DNS resolution.",
+        "Maintain the owner-approved DNS inventory and review changes before authorizing additional assets.",
+    ),
+    "robots_disallow_observation": (
+        "The robots.txt response declared the listed relative paths. Their contents and access controls "
+        "require separately authorized verification.",
+        "Use explicit authorization controls for sensitive resources and review crawler directives with the owner.",
+    ),
+    "inert_marker_reflection": (
+        "The response reflected the inert supplied text marker. Browser execution and XSS exploitability "
+        "remain unassessed.",
+        "Review output encoding in the relevant rendering context before assigning an XSS vulnerability.",
+    ),
+    "anonymous_identity_observation": (
+        "The anonymous identity endpoint returned a nonempty identifier. This is an unverified access-control "
+        "indicator with personal data omitted.",
+        "Confirm the endpoint's intended public contract and test access controls with authorized fixture accounts.",
+    ),
+    "endpoint_response": (
+        "The recorded endpoint response differed from the negative baseline.",
+        "Confirm intended routing and access policy before assigning a vulnerability.",
+    ),
     "tls_session_observation": (
         "One certificate-verified TLS session recorded the negotiated protocol, cipher, "
         "certificate fingerprint and validity window. Coverage is limited to that session.",

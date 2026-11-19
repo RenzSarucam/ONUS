@@ -37,13 +37,13 @@ def _time(value):
     return instant
 
 
-def analyze(raw, host, registry):
+def analyze(raw, host, registry, *, mode="quick"):
     if not isinstance(raw, bytes) or len(raw) > MAX_BYTES:
         raise ValueError("Capture exceeds the input limit")
     if not _HOST.fullmatch(host) or host.endswith((".localhost", ".internal", ".local", ".home.arpa")):
         raise PermissionError("Expected an approved DNS hostname")
-    if not can_start_scan(host, "quick", registry=registry):
-        raise PermissionError("No current Quick approval for host")
+    if not can_start_scan(host, mode, registry=registry):
+        raise PermissionError("No current approval for the requested mode")
     capture = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
     if not isinstance(capture, dict) or capture.get("host") != host:
         raise PermissionError("Capture host does not match approval")
@@ -100,7 +100,7 @@ def analyze(raw, host, registry):
                                         f"{label} advertised by response header", f"{key}: {label}", "Informational"))
         results.append({"module": "tech_fingerprint", "status": "success", "findings": findings})
 
-    if not can_start_scan(host, "quick", registry=registry):
+    if not can_start_scan(host, mode, registry=registry):
         raise PermissionError("Target approval changed during analysis")
     return {"source": "operator_supplied_capture", "host": host, "observed_at": observed.isoformat(),
             "sha256": hashlib.sha256(raw).hexdigest(), "module_results": results}
@@ -111,7 +111,7 @@ def analyze_tls_session(session, host, registry):
     if not isinstance(session, (ssl.SSLObject, ssl.SSLSocket)) or session.server_side or session.server_hostname != host:
         raise PermissionError("Expected a client TLS session for the exact approved host")
     if not can_start_scan(host, "quick", registry=registry):
-        raise PermissionError("No current Quick approval for host")
+        raise PermissionError("No current approval for the requested mode")
     if session.context.verify_mode != ssl.CERT_REQUIRED or not session.context.check_hostname:
         raise PermissionError("Certificate and hostname verification are required")
     peer = session.getpeercert()

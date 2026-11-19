@@ -185,6 +185,9 @@ def aggregate(module_results: List[dict]) -> dict:
                 'finding_count': result.get('finding_count', len(module_findings)),
                 'duration_seconds': result.get('duration_seconds', 0.0),
                 'error': result.get('error'),
+                'assessed': result.get('assessed', []),
+                'not_assessed': result.get('not_assessed', []),
+                'request_count': result.get('request_count'),
             })
         elif isinstance(result, list):
             # Defensive fallback for a module not yet updated to the new

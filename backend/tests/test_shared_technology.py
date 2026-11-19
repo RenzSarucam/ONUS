@@ -71,3 +71,14 @@ def test_standalone_technology_dispatch_cannot_add_request(monkeypatch):
     with patch("tasks.dispatch._pure_fn") as pure:
         assert dispatch_scan("tech_fingerprint","job","juiceshop.test")["status"]=="skipped"
         pure.assert_not_called()
+
+
+def test_full_only_approval_can_interpret_shared_evidence(approved_test_targets,monkeypatch):
+    import target_policy
+    target_policy.TARGET_FILE.write_text('{"targets":[{"host":"juiceshop.test","modes":["full"]}]}')
+    monkeypatch.setenv("ONUS_SHARED_TECH","1")
+    monkeypatch.setenv("ONUS_LAB_FULL","1")
+    parent={"module":"headers","status":"success","http_observation":{"scan_id":"job",
+            "domain":"juiceshop.test","observed_at":"2026-11-19T00:00:00Z","headers":{"Server":"Caddy"}}}
+    with patch("tasks.dispatch._authorized_mode",return_value="full"):
+        assert derive(parent,"job","juiceshop.test")["status"]=="success"

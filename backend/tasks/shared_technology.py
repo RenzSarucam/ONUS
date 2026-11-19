@@ -6,7 +6,7 @@ from tasks.base_task import build_module_result
 
 
 def enabled(domain, mode="quick"):
-    return os.environ.get("ONUS_SHARED_TECH") == "1" and domain == "juiceshop.test" and mode == "quick"
+    return os.environ.get("ONUS_SHARED_TECH") == "1" and domain == "juiceshop.test" and (mode == "quick" or (mode == "full" and os.environ.get("ONUS_LAB_FULL") == "1"))
 
 
 def derive(parent, scan_id, domain):
@@ -21,7 +21,7 @@ def derive(parent, scan_id, domain):
         if observation.get("scan_id") != scan_id or observation.get("domain") != domain:
             raise PermissionError("Observation job mismatch")
         capture = {"host": domain, "observed_at": observation["observed_at"], "headers": observation["headers"]}
-        result = analyze(json.dumps(capture).encode(), domain, None)
+        result = analyze(json.dumps(capture).encode(), domain, None, mode=mode)
         _authorized_mode(scan_id, domain, "tech_fingerprint", None)
         findings = result["module_results"][0]["findings"]
         for finding in findings:

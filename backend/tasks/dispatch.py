@@ -52,7 +52,8 @@ def require_scan_scope(db, scan, domain, auth):
         # No durable claim identifier on Scan to revalidate after queueing.
         raise PermissionError("Cannot revalidate the original target claim")
     if domain == 'juiceshop.test' and (
-        os.environ.get('ONUS_LOCAL_LAB_JUICESHOP') != '1' or mode != 'quick'
+        os.environ.get('ONUS_LOCAL_LAB_JUICESHOP') != '1' or
+        (mode != 'quick' and not (mode == 'full' and os.environ.get('ONUS_LAB_FULL') == '1'))
         or authenticated or settings.SCANNER_BACKEND != 'local'
     ):
         raise PermissionError("Local lab scope required")
@@ -89,6 +90,10 @@ def _authorized_mode(scan_id, domain, module, auth):
         require_scan_scope(db, scan, domain, auth)
         if module not in module_ids_for_mode(scan.scan_type):
             raise PermissionError("Module outside approved scope")
+        if module in ("recon", "owasp"):
+            from tasks.bounded_web import enabled
+            if not enabled(domain, scan.scan_type):
+                raise ExecutionUnavailable("Bounded Full lab scope required")
         if module == "ssl_tls" and (domain != "tls-fixture.test" or scan.scan_type != "quick"):
             raise ExecutionUnavailable("TLS collector restricted to approved HTTPS fixture")
         if module == "tech_fingerprint":
