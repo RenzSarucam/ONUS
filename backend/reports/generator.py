@@ -3,6 +3,8 @@ import os
 import re
 from datetime import datetime, timezone
 
+from reports.sanitization import sanitize_report
+
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 logger = logging.getLogger(__name__)
@@ -59,6 +61,8 @@ def generate_pdf(scan, analysis: dict, store_in_db: bool = True) -> bytes:
     logging.getLogger('weasyprint').setLevel(logging.ERROR)
     logging.getLogger('fontTools').setLevel(logging.ERROR)
 
+    analysis = sanitize_report(analysis)
+
     # --- Template rendering ---
     env = Environment(
         loader=FileSystemLoader(_TEMPLATES_DIR),
@@ -100,6 +104,11 @@ def generate_pdf(scan, analysis: dict, store_in_db: bool = True) -> bytes:
 
     is_quick = getattr(scan, 'scan_type', 'full') == 'quick'
     context = {
+        'report_id':       str(scan.id),
+        'review_limits':   'Review limitations: Findings reflect recorded module coverage. '
+                           'Skipped, failed and unsupported checks require further assessment. '
+                           'Evidence redaction covers recognized credential and email formats. '
+                           'Review the PDF for additional sensitive application data before sharing.',
         'domain':          scan.domain,
         'scan_date':       f"{scan_date.day} {scan_date:%B %Y, %H:%M %Z}",
         'risk_score':      risk_score,

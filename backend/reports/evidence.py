@@ -5,6 +5,7 @@ from textwrap import wrap
 from analysis.aggregator import aggregate
 from analysis.cvss_scorer import compute_risk_score, score_finding
 from analysis.offline_capture import analyze
+from reports.sanitization import sanitize_report
 from target_policy import get_target
 
 
@@ -32,6 +33,7 @@ def prepare_attachment(raw, scan_id, host, registry=None):
 def render_attachment(data):
     from reportlab.pdfgen.canvas import Canvas
 
+    data = sanitize_report(data)
     buffer = BytesIO()
     pdf = Canvas(buffer)
     pdf.setTitle("Imported evidence supplement")
