@@ -1,9 +1,23 @@
 # ONUS local review candidate
 
-This clean-history package contains the operator dashboard, API, database migrations, authorization checks, guarded HTTP header assessment, deterministic risk scoring and PDF reporting. All eight module IDs are registered. Recon, Web Scan, TLS, OWASP, Technology Fingerprint, Nuclei and Enumeration return a restricted or denied outcome at worker admission. The package has no executable integrations for those seven modules. The accepted input registry example is empty. This branch is for isolated offline review.
+This clean-history candidate contains the operator dashboard, authenticated API, database migrations, guarded collectors, deterministic scoring and downloadable PDF reports. All eight module IDs remain registered. The default target registry is empty. Execution requires exact current authorization and independent module gates.
 
 
 
+
+## Current functionality, 19 November 2026
+
+Windows loopback login, real local Mailpit OTP, session revocation, native PostgreSQL findings and browser PDF download have passed. Headers and shared-response Technology Fingerprint executed in Quick and Full lab jobs. Fixture-only TLS completed a verified pinned handshake and passed live timeout, cancellation and retry/recovery tests. Full-lab Recon performs approved DNS/robots observations, and OWASP performs five bounded indicator checks with an explicit partial result. These profiles remain synthetic-lab opt-ins.
+
+The Full trial stored seven findings, risk score 3, and a six-page PDF. Nuclei, FFUF and Web Scan remain disabled while kernel-level tool isolation is implemented. Recon is not a port/subdomain enumerator and OWASP does not claim full Top 10 coverage. The complete eight-scanner goal remains unfinished.
+
+Latest host regression: **470 passed, 0 failed, 8 skipped**, plus 32 passing subtests. Earlier Linux image regression: 421 passed/7 skipped. Earlier native integration: 7 passed with seven tables/three reports restored. Runs overlap. New dormant tool-capability code is source-only, not in the running candidate. Full results, failed attempts, per-module limits, runtime state and rollback are in [Controlled local acceptance](docs/CONTROLLED_LOCAL_ACCEPTANCE.md).
+
+Further builds and service creation are held for storage review, with about 5.1 GiB free on C: at the latest snapshot. Existing operational data and containers remain untouched. No new GitHub publication occurred. This candidate is ready for its stated local lab workflows, with internal/public deployment blocked.
+
+## Earlier implementation and acceptance snapshots
+
+The following entries preserve prior evidence and are superseded by the current status above.
 
 ## Windows loopback acceptance
 

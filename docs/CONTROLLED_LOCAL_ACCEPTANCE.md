@@ -1,6 +1,165 @@
 # Controlled local acceptance
 
-A reviewer can exercise this plan on disposable synthetic data. Live acceptance is pending. Obtain operator approval before starting or recreating services, applying mounted changes, changing credentials or running a lab job.
+## Current collector acceptance, 19 November 2026
+
+This section supersedes the earlier acceptance snapshots below. Source is on `hardening/authorization-lifecycle`, through `a65bc719f62b8699f72552668fd9c32efaf91888`. Nothing was pushed. The running API/worker candidate contains source `36ff792d4e397dce6df1dc58bfae96bb51f9edb4`. The later capability helpers and lifecycle preservation are source-only and are not installed in running containers.
+
+### Eight-module verification matrix
+
+| Module | Implemented execution and containment | Offline verification | Authorized disposable execution, persistence and PDF | Remaining limit |
+| --- | --- | --- | --- | --- |
+| Security Headers | Existing authorized pinned HTTP transport, redirect/TLS checks, cancellation and soft/hard task limits 18/20 seconds | PASS in full suite | PASS Quick and Full, native PostgreSQL findings and browser PDF | Exact approved lab scope only |
+| Technology Fingerprint | Derives product observations from the same authorized Headers response. No additional request. Rechecks scan/owner/domain and capture time. Independent direct dispatch stays denied | PASS positive banner fixture, wrong-domain/revocation/error cases and native product persistence | PASS Quick and Full completion. Lab emits no recognized product banner, so zero product findings. Native synthetic Caddy evidence reaches API/PDF | Product hints only, no vulnerability/version inference. Flag `ONUS_SHARED_TECH` |
+| SSL/TLS | Fixture-only numeric destination connection with peer pin, trusted CA, hostname validation, reauthorization before ClientHello, one bounded handshake, cancellation and task limits 20/25 seconds | PASS positive verified handshake and denied trust/name/scope cases | PASS dedicated HTTPS fixture, persisted Info session, PDF and Windows download. Actual paused-fixture timeout, cancellation, recovery and retry passed | One negotiated protocol/cipher, no protocol enumeration. HTTP Juice Shop cannot supply TLS. HTTP Headers fails on HTTPS-only fixture, requiring explicit partial-report continuation. Flag `ONUS_TLS_FIXTURE` |
+| Recon | Full-lab guarded Python transport, approved DNS observation and one robots.txt request, no discovered-path traversal. 64 KiB evidence, no redirects, 4 requests/second maximum, 25-second whole transport deadline and task limits 35/40 seconds | PASS positive responses, budget/errors, wrong scope and deadline fixtures | PASS Full lab, two Info observations, native database/API/PDF and Windows report | Bounded DNS/robots profile only. Port/subdomain/WHOIS checks remain unassessed. Flags `ONUS_CONTAINED_WEB` and `ONUS_LAB_FULL` |
+| OWASP Top 10 | Same scoped transport and time/resource boundary, five GETs for CSP and benign error/reflection/anonymous identity indicators. Always partial with explicit unassessed categories | PASS positive indicators, negative controls, failures and budget tests | PASS partial Full lab result. CSP corroborates Headers and deduplicates into one finding. No invented SQLi, XSS or auth-bypass result. Native database/API/PDF and Windows report | Five indicator checks do not establish complete OWASP Top 10 coverage |
+| Nuclei | Strict bounded parser for one reviewed CSP check. Hashed, expiring per-job request-capability helpers implemented but unregistered | PASS parser scope/evidence tests and lease fixtures | PENDING actual tool execution, kernel egress, native tool findings and browser integration | DISABLED. Needs fixed tool binary/template, isolated proxy/broker and runtime connection-denial tests |
+| FFUF / Enumeration | Strict parser with exact proxy origin/path, trusted response corroboration and baseline suppression. Same dormant capability boundary | PASS parser and lease fixtures | PENDING actual tool execution, kernel egress and persisted tool findings | DISABLED. Needs pinned binary, bounded wordlist/baseline and isolated proxy execution |
+| Web Scan | Existing worker gate retained. Separate network-none ZAP daemon/API authentication probe passed | Parser-independent common admission fixtures PASS. Full ZAP/Nikto/Katana integration PENDING | PENDING actual target execution and persistence. API startup alone is not scanner functionality | DISABLED. Needs kernel-constrained tool environment, authenticated ZAP passive flow, Nikto/Katana acquisition and output validation |
+
+All live profiles remain exact lab opt-ins. No unrestricted subprocess path or production collector was enabled. No browser/process tool receives a Docker socket. A Docker network containing a worker and control services alone does not prove tool egress containment.
+
+### Actual verification evidence
+
+Counts overlap and must not be added.
+
+| Run | Pass | Fail | Skip | Limits |
+| --- | ---: | ---: | ---: | --- |
+| Latest full Windows host pytest, current source | 470 | 0 | 8 | 32 passing subtests, 60 warnings. Service fixtures and Linux-only deadline coverage are skipped on host |
+| First host invocation with incomplete host library paths | 445 | 19 | 14 | Missing OpenSSL executable and incompatible GTK library path. Retained failed transcript. Recovered using existing Git OpenSSL and reviewed 64-bit PDF DLL directory, without installing dependencies |
+| Focused lease plus lifecycle regressions | 49 | 0 | 0 | Two warnings. Lifecycle regression first failed twice for lost counters, then passed after preservation fix |
+| Built Linux candidate suite at `5080b3d` | 421 | 0 | 7 | Includes positive slow-trickle deadline test, two warnings and 32 subtests. Predates later metadata/capability changes |
+| Native PostgreSQL/Redis/Celery suite earlier in this session | 7 | 0 | 0 | Includes shared product persistence and report retrieval. Backup/restore matched seven tables and three stored reports. Predates Recon/OWASP and dormant lease changes |
+| Real Windows browser Quick workflow | PASS | 0 | n/a | Mailpit OTP, password login, session revocation replay denial, fresh login, Quick job, stored findings, PDF download |
+| Real Full lab workflow | PASS | 0 | n/a | Headers/Tech/Recon complete, OWASP partial, TLS and three subprocess tools skipped. Seven findings, risk score 3 |
+| Existing Full report Windows browser retrieval | PASS | 0 | n/a | Authenticated rendering/download and temporary session revocation. Six-page 50,014-byte PDF with 13 content assertions |
+| Candidate runtime topology verifier | PASS | 0 | n/a | Ten project containers including successful one-shot migration, six networks and correct separate database mount |
+
+PDF assertions include report identity, exact approved domain, Recon observations, declarations that discovered paths were not requested, OWASP PARTIAL, skipped tool names, request counts 1/1, 5/5 and 0/0, and limitations. The initial content assertion was case-sensitive and expected the wrong request label. It failed, then passed with whitespace/case normalization against the actual PDF labels. Pattern-based redaction remains regression tested. Human privacy review remains required before developer distribution. Imported evidence retains its import provenance and is never labelled a newly collected live scan.
+
+### Dormant tool admission implementation
+
+`backend/contained_leases.py` locks and refreshes the scan row for mutations. It binds pending/claimed work to scan ID, owner, exact domain, Full mode, current registry authorization and expiry. It hashes capability tokens, uses constant-time comparison, checks cancellation/revocation per permit, and atomically charges one upstream request. Proposed per-attempt limits are FFUF 8 requests/60 seconds, Nuclei 4/60, Web Scan 20/180, with 50 total tool requests across retries. Failed, cancelled, expired and invalid results discard findings. The CLI uses bounded JSON stdin and fixed sanitized errors. `backend/routers/contained.py` is deliberately not registered. These helpers do not yet enforce actual subprocess outbound traffic and do not enable tools.
+
+`scan_orchestrator.py` now preserves tool request counters and bounded lease audit when pausing for an operator decision and when finalizing reports. The final review found no critical/high issues in this six-file change. Native row-lock/process-level validation for the new helper remains pending.
+
+### Capacity and operational boundaries
+
+Physical free space at the latest snapshot is approximately C: 5.11 GiB and D: 14.59 GiB. Docker reports four vCPUs and 7.706 GiB RAM. Windows reported about 15.90 GiB visible RAM and 2.76 GiB available. These values change with runtime/pagefile activity. Docker reports images 8.58 GB, containers 246.6 MB, volumes 330.6 MB and build cache 5.982 GB. These categories overlap and must not be summed as expected cleanup gains. Virtual disk capacity is not physical expansion capacity.
+
+Further builds, pulls and service creation are on HOLD because C: headroom has deteriorated. No safety threshold was lowered and no cache/data was deleted. Recheck physical C:/D: and the Docker backing allocation before resuming. The next tool binary, proxy-layer and ZAP working-set costs remain unmeasured. ZAP alone used about 584 MiB within a 768 MiB limit, with about 184 MiB of its 256 MiB tmpfs during the network-none probe. The current candidate's configured total including the exited migration and TLS fixture is 4,288 MiB, 7.75 CPU quota units and 992 PIDs. Quotas share four vCPUs, they are not reserved capacity.
+
+The original six operational containers remain running. Their PostgreSQL and Redis report healthy. Operational ZAP remains exited 255 with OOMKilled false and was not modified or restarted. Its exit cause is unproven. The isolated ZAP probe is stopped and retained, with no target traffic. ZAP can log supplied API keys at startup, so future per-run fixture keys and diagnostic redaction are required. Do not reuse its transient probe key. No operational source mounts, credentials, volumes, backups or scan history were changed.
+
+### Controlled continuation and rollback
+
+Keep the current working candidate and synthetic PostgreSQL volume. Before any approved service change, verify the exact project/container/image/volume IDs, the current registry and certificate validity, zero active/reserved/scheduled Celery work, database/queue status and physical storage. The latest task inspection returned zero for all three task categories.
+
+The next implementation step is a fixed trusted host broker plus one proxy per job. Tools must run on an isolated internal bridge with no host gateway/default route, no control-service membership and no direct target route. Only the bounded proxy may join the approved target/control networks and spend the scoped capability. Verify actual denied outbound connections to host, metadata, PostgreSQL, Redis, API and off-scope destinations before enabling a single tool. This architecture is pending implementation and runtime acceptance.
+
+For an approved future candidate API/worker rollout, restore the existing private fixture environment without printing it and inspect the effective configuration first. The following commands are proposed and were NOT executed for the later source-only commit:
+
+```powershell
+# ONUS_ACCEPTANCE_PROJECT and private fixture values must already be restored.
+# ONUS_PRIVATE_OVERLAY must point to the reviewed lab-only overlay.
+docker compose --env-file NUL -p $env:ONUS_ACCEPTANCE_PROJECT -f compose.acceptance.yaml -f $env:ONUS_PRIVATE_OVERLAY --profile lab config --quiet
+# After capacity, backup, task and source/image gates pass:
+docker compose --env-file NUL -p $env:ONUS_ACCEPTANCE_PROJECT -f compose.acceptance.yaml -f $env:ONUS_PRIVATE_OVERLAY --profile lab up -d --no-deps --no-build --pull never backend worker
+$env:ONUS_ACCEPTANCE_TLS_FIXTURE='1'
+python scripts/verify_acceptance_runtime.py
+```
+
+Build only from a verified clean committed snapshot, preserving exact image IDs and truthful revision labels. Do not copy concurrently modified/untracked agent source into an image labelled with another commit. The current image was checked and does not contain the later lease helper. New builds remain held pending capacity.
+
+Source-only changes require no runtime rollback. For a future failed candidate rollout, stop submissions, account for tasks, restore the previously recorded API/worker image IDs and matching overlay, and use the same no-deps command. Recheck auth, topology, stored scan/PDF retrieval and queue health. Preserve the PostgreSQL volume and reports. To stop only the disposable project when expressly intended, use the exact recorded project/overlay with `stop`. Do not use `down -v`, prune, reset Desktop or delete a VHDX. Operational rollback or restore requires its own approved maintenance window.
+
+### Release verdict and approvals
+
+- Local testing: PASS for the stated bounded lab and evidence workflows. Full eight-module acceptance: PENDING.
+- Internal developer application assessment deployment: NOT READY. Exact developer targets have not been authorized, and three subprocess modules plus broader Recon/OWASP coverage remain incomplete.
+- Public Internet deployment: NOT READY. No public deployment or external target testing is authorized.
+- Previously scoped disposable lab tests/builds remain authorized, subject to capacity and containment gates. No repeat approval is needed for the same safe scope.
+- Separate operator approval is required for operational changes/recovery, credential rotation, deletion of retained evidence/cache/volumes, new external targets, public exposure, or publishing any unfinished work as a completed eight-scanner release. No additional GitHub push occurred.
+
+
+### Current control checklist and remaining risk
+
+| Control | Verdict | Actual boundary |
+| --- | --- | --- |
+| Exact scan authorization and ownership | PASS for exercised paths | Current approved domain/mode/owner required, offline revocation/isolation fixtures and native ownership tests |
+| DNS, IP, redirects and TLS | PASS for bounded collectors | Guarded pinned HTTP, TLS fixture service/DNS equality and verified original hostname. Uncontained collectors stay disabled |
+| Arbitrary subprocess egress | PENDING | Three tool collectors disabled. Parser/admission success alone does not establish runtime egress |
+| Evidence provenance and target isolation | PASS for exercised paths | Imported evidence remains imported. Shared/live evidence carries scan/domain/time. Positive native product finding and live lab observations persisted |
+| Status accuracy and deduplication | PASS for recorded cases | OWASP partial, unsupported tools skipped, cancellation stays cancelled, CSP correlated once across Headers/OWASP |
+| Windows browser and PDF | PASS for bounded profiles | Real Mailpit OTP, session revocation and report download. Existing Full PDF content validated |
+| PostgreSQL isolation/restore | PASS for earlier native fixture run | Fresh disposable storage, seven tables/three reports restored. New lease native concurrency PENDING |
+| Network separation and loopback publication | PASS for candidate topology | Ten containers, six networks, only ingress publishes on 127.0.0.1. Tools have no enabled execution route |
+| Physical capacity for further builds/services | FAIL / HOLD | About 5.11 GiB C: free. No cleanup or threshold bypass |
+| Full eight-scanner release | FAIL | Three tools unimplemented, limited Recon/OWASP coverage and broader authorized target acceptance outstanding |
+| Private publishing | PENDING | Destination remains private RenzSarucam/ONUS. No additional push or completed-platform release |
+
+Critical: no new critical issue was found in the reviewed capability/lifecycle diff. This is not a whole-platform assurance or completed independent security review. High: subprocess runtime containment remains incomplete, broader assessments are not accepted, and host storage is constrained. Those collectors remain gated. Medium: manual lab authorization grant rather than completed operator application-registration workflow, HTTPS-only fixture causes a Headers failure requiring Continue, per-module kernel namespaces for trusted Python collectors are not implemented, and generic module descriptions still describe broader planned capabilities. Transport-level containment is verified for the bounded Python profiles, while the worker retains required database/broker membership. Medium: redaction is pattern-based, application/team/testing-window report metadata remains incomplete, and failure/recovery acceptance is not exhaustive across every module. Low: UTC/AnyIO/native PDF library deprecations and status polling that does not capture every intermediate transition.
+
+### Implementation commit ledger
+
+```text
+7aa4e388c6216e2b94d1f7b8a305a4b49dce89da Derive lab technology findings from the authorized Headers response
+c0b4257a80f5377bb3a8a4eb83a00ed22455ffca Add fixture-only pinned TLS handshake collector and bounded HTTPS lab
+5f4c88e3463cdb033e2fea25bb8bfeb05fb69df1 Close reviewed collector boundaries and verify native evidence reporting
+c37d02ca4959c1907782f1dfbfaefe8208db584a Describe verified session and product observations without invented weaknesses
+9072c75fa6abe10625046525edb9bd0a56f21a0e Add gated Full-lab Recon and OWASP checks with hard transport deadlines
+5080b3d2c059f9611a84a66b14eab8711ddbe702 Bound the shared HTTP task lifetime
+36ff792d4e397dce6df1dc58bfae96bb51f9edb4 Correlate shared header findings and retain actual assessment budgets
+a65bc719f62b8699f72552668fd9c32efaf91888 Add disabled per-request tool capabilities and preserve retry budgets
+```
+
+Files changed since the acknowledged browser baseline, including the current documentation update:
+
+- `backend/analysis/aggregator.py`
+- `backend/analysis/contained_tool_parsers.py`
+- `backend/analysis/contained_web_checks.py`
+- `backend/analysis/offline_capture.py`
+- `backend/analysis/ollama_client.py`
+- `backend/contained_leases.py`
+- `backend/reports/generator.py`
+- `backend/reports/templates/report.html`
+- `backend/routers/contained.py`
+- `backend/tasks/base_task.py`
+- `backend/tasks/bounded_web.py`
+- `backend/tasks/dispatch.py`
+- `backend/tasks/headers.py`
+- `backend/tasks/owasp.py`
+- `backend/tasks/recon.py`
+- `backend/tasks/scan_orchestrator.py`
+- `backend/tasks/shared_technology.py`
+- `backend/tasks/ssl_tls.py`
+- `backend/tasks/tech_fingerprint.py`
+- `backend/tasks/tls_collector.py`
+- `backend/tasks/transport_deadline.py`
+- `backend/tests/test_bounded_web_transport.py`
+- `backend/tests/test_candidate_postgres.py`
+- `backend/tests/test_contained_leases.py`
+- `backend/tests/test_contained_tool_parsers.py`
+- `backend/tests/test_contained_web_checks.py`
+- `backend/tests/test_report.py`
+- `backend/tests/test_report_sanitization.py`
+- `backend/tests/test_shared_technology.py`
+- `backend/tests/test_tls_collector.py`
+- `backend/tests/test_tool_budget_lifecycle.py`
+- `backend/tests/test_transport_deadline.py`
+- `compose.tls-fixture.yaml`
+- `scripts/fixtures/browser-login.mjs`
+- `scripts/fixtures/report-download.mjs`
+- `scripts/tls_https_fixture.py`
+- `scripts/verify_acceptance_runtime.py`
+- `README.md`
+- `docs/CONTROLLED_LOCAL_ACCEPTANCE.md`
+
+The two private handoff reports were updated in the original checkout. Their Git ignore rules remain intact. No real target registry, credential, private capture, backup or synthetic private key was staged. The six-file capability commit passed staged Gitleaks with no detected leaks. Detection is pattern-based and does not guarantee absence of every sensitive value.
+
+## Earlier acceptance snapshots
+
+Bounded disposable acceptance has passed for the profiles recorded below. Eight-module acceptance remains incomplete. Operational changes and external targets require separate authorization.
 
 
 
