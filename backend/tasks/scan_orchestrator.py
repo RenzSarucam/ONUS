@@ -213,7 +213,11 @@ def _pause_for_decision(results: list, scan_id: str, retry_counts: Dict[str, int
             logger.error("_pause_for_decision: scan %s not found", scan_id)
             return
         scan.status = ScanStatus.awaiting_user_decision
+        # Decisions must not reset the cross-retry HTTP budget or lease audit.
+        tool_state = {key: value for key, value in (scan.raw_findings or {}).items()
+                      if key in ('_tool_http_used', '_tool_leases')}
         scan.raw_findings = {
+            **tool_state,
             'pending_decision': True,
             'module_results': results,
             'retry_counts': retry_counts,
@@ -407,7 +411,9 @@ def _finalize(results: list, scan_id: str, domain: str) -> None:
         # --- Step 6: aggregate raw findings from all modules ---
         from analysis.aggregator import aggregate
         aggregated = aggregate(results)
-        scan.raw_findings = aggregated
+        tool_state = {key: value for key, value in (scan.raw_findings or {}).items()
+                      if key in ('_tool_http_used', '_tool_leases')}
+        scan.raw_findings = {**aggregated, **tool_state}
         db.commit()
 
         # Network replay is disabled until every verifier has enforced target egress.
