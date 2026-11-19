@@ -62,7 +62,8 @@ class OfflineCaptureTests(unittest.TestCase):
         self.assertFalse(self.run_capture(headers={"Server": "nginxlookalike"})["module_results"][0]["findings"])
 
     def test_invalid_headers_reject_entire_capture(self):
-        for headers in ({"Server": "nginx\r\nInjected: x"}, {"server": "x", "Server": "y"}, {"server": []}):
+        for headers in ({"Server": "nginx\r\nInjected: x"}, {"server": "x", "Server": "y"}, {"server": []},
+                        {"server name": "Caddy"}, {"Server": "Caddy\x00untrusted"}):
             with self.subTest(headers=headers), self.assertRaises(ValueError):
                 self.run_capture(headers=headers, tls=self.tls())
 

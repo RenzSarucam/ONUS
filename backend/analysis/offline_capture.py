@@ -8,6 +8,8 @@ import re
 import ssl
 import sys
 
+from urllib3.util.ssl_match_hostname import CertificateError, match_hostname
+
 from target_policy import can_start_scan
 
 
@@ -84,7 +86,9 @@ def analyze(raw, host, registry):
         seen, findings = set(), []
         for name, value in headers.items():
             key = name.lower()
-            if key in seen or not isinstance(value, str) or len(value) > 1024 or "\r" in value or "\n" in value:
+            if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name) or key in seen:
+                raise ValueError("Invalid or ambiguous header name")
+            if not isinstance(value, str) or len(value) > 1024 or re.search(r"[\x00-\x08\x0a-\x1f\x7f]", value):
                 raise ValueError("Invalid or ambiguous header")
             seen.add(key)
             if key not in _PRODUCTS:
@@ -115,6 +119,13 @@ def analyze_tls_session(session, host, registry):
     cipher = session.cipher()
     if not peer or not der or not cipher:
         raise ValueError("Missing negotiated peer evidence")
+
+    if not any(kind == "DNS" for kind, _ in peer.get("subjectAltName", ())):
+        raise PermissionError("Peer certificate requires a DNS subject alternative name")
+    try:
+        match_hostname(peer, host, hostname_checks_common_name=False)
+    except CertificateError as exc:
+        raise PermissionError("Peer certificate does not cover the approved host") from exc
 
     def timestamp(field):
         return datetime.fromtimestamp(ssl.cert_time_to_seconds(peer[field]), timezone.utc).isoformat()

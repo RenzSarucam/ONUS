@@ -76,3 +76,16 @@ class MemoryTLSTests(unittest.TestCase):
     def test_missing_registry_denies_verified_session(self):
         with self.assertRaises(PermissionError):
             analyze_tls_session(self.handshake(), "fixture.example", self.registry.with_name("absent.json"))
+
+    def test_current_context_flags_cannot_relabel_wrong_certificate(self):
+        host = "other.example"
+        checked = self.handshake()
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.load_verify_locations(cadata=ssl.DER_cert_to_PEM_cert(checked.getpeercert(binary_form=True)))
+        context.check_hostname = False
+        session = self.handshake(host, context)
+        context.check_hostname = True
+        registry = self.registry.with_name("other.json")
+        registry.write_text(json.dumps({"targets": [{"host": host, "modes": ["quick"]}]}))
+        with self.assertRaises(PermissionError):
+            analyze_tls_session(session, host, registry)

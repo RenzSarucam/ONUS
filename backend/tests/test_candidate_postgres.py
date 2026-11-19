@@ -269,7 +269,17 @@ def test_imported_supplement_api(approved_test_targets, monkeypatch):
         assert client.put(path, json={**capture, "tls": {}}).status_code == 422
         assert client.get(path).status_code == 404
         assert client.put(path, json={**capture, "host": "other.example"}).status_code == 403
-        saved = client.put(path, json=capture)
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        barrier = Barrier(2)
+        def race_import():
+            with TestClient(app, base_url="https://localhost") as peer:
+                peer.cookies.set(settings.SESSION_COOKIE_NAME, tokens[0])
+                barrier.wait(timeout=10)
+                return peer.put(path, json=capture)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first, saved = list(pool.map(lambda _: race_import(), range(2)))
+        assert first.status_code == saved.status_code == 200 and first.json() == saved.json()
         assert saved.status_code == 200 and saved.json()["status"] == "partial"
         assert saved.json() == client.put(path, json=capture).json() == client.get(path).json()
         assert client.put(path, json={**capture, "headers": {}}).status_code == 409

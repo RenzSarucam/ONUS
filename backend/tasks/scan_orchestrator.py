@@ -54,7 +54,7 @@ def _can_retry(failed_modules: List[str], retry_counts: Dict[str, int]) -> bool:
     available - one retry per module, not per scan (see conversation with
     the operator: a module that fails again after its retry blocks Retry
     entirely, forcing Continue or Cancel)."""
-    return all(retry_counts.get(m, 0) < MAX_RETRIES_PER_MODULE for m in failed_modules)
+    return bool(failed_modules) and all(retry_counts.get(m, 0) < MAX_RETRIES_PER_MODULE for m in failed_modules)
 
 
 @app.task(bind=True, name='tasks.scan_orchestrator.scan_orchestrator')

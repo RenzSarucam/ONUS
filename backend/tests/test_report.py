@@ -330,7 +330,7 @@ class TestConfidenceDisplay:
     def test_confidence_breakdown_line_present(self):
         f1 = _finding(title='A'); f1['confidence'] = 'confirmed'
         f2 = _finding(title='B'); f2['confidence'] = 'unverified'
-        text = self._render([f1, f2])
+        text = " ".join(self._render([f1, f2]).split())
         assert '1 were confirmed' in text
         assert '1 failed re-verification' in text
 

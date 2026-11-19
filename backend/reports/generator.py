@@ -3,7 +3,6 @@ import os
 import re
 from datetime import datetime, timezone
 
-import weasyprint
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 logger = logging.getLogger(__name__)
@@ -102,7 +101,7 @@ def generate_pdf(scan, analysis: dict, store_in_db: bool = True) -> bytes:
     is_quick = getattr(scan, 'scan_type', 'full') == 'quick'
     context = {
         'domain':          scan.domain,
-        'scan_date':       scan_date.strftime('%-d %B %Y, %H:%M IST'),
+        'scan_date':       f"{scan_date.day} {scan_date:%B %Y, %H:%M %Z}",
         'risk_score':      risk_score,
         # Assessment type + scope disclaimer. A Quick Assessment must never read
         # as a complete VAPT, and absence of passive findings is not proof the
@@ -139,6 +138,7 @@ def generate_pdf(scan, analysis: dict, store_in_db: bool = True) -> bytes:
     html = template.render(**context)
 
     # --- PDF generation ---
+    import weasyprint
     pdf_bytes = weasyprint.HTML(string=html).write_pdf()
     logger.info("PDF generated for scan %s (%d bytes)", scan.id, len(pdf_bytes))
 
