@@ -4,6 +4,17 @@ A reviewer can exercise this plan on disposable synthetic data. Live acceptance 
 
 
 
+
+## Approved candidate build and test status, 19 November 2026
+
+API/worker and frontend images built at source 0df5564 after fixing TSX encoding. Native PostgreSQL/Redis/Celery tests passed all six cases, including concurrent imports and backup/restore. Current full host tests passed 316 with six service skips. Built API image tests passed 300 with six skips. Five browser fixtures passed. Counts overlap.
+
+A disposable isolated Quick lab job completed using the Headers collector, saved five findings, and returned its PDF. TLS and Technology stayed skipped. The other five scanners remain restricted. This is an incomplete eight-module implementation.
+
+The actual Windows browser runner failed because the configured internal networks had empty effective host bindings. Startup verification now detects this. Internal frontend-to-Mailpit authentication passed, with the host-browser flow still failed. No unrestricted ingress/egress workaround was enabled. Candidate services were stopped after checking idle task counts, preserving their fresh synthetic volume.
+
+Publication remains on hold pending the release gates. Existing operator approval covers the previously scoped builds, disposable integration and lab trials. The detailed private handoff records actual image identities, evidence, operational status, resource changes and retained volume. Existing operational data and services were preserved.
+
 ## Developer report implementation, 19 November 2026
 
 Commit 0e6da8d4e3072457aad17b4d097e64fe879f31de adds copied-content sanitization to the primary PDF and imported-evidence supplement. Recognized Authorization/Cookie headers, password/access-token/session-token/API-key fields, URL user credentials and email addresses are redacted. Raw database evidence is preserved. The primary PDF now carries its scan/report ID and explicit review limitations. This is pattern-based redaction, with residual risk from other personal data and secrets in unsupported formats. A human review remains required before developer distribution. Application identity, operator attribution and durable testing-window fields remain incomplete in the main report model.

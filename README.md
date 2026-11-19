@@ -3,6 +3,17 @@
 This clean-history package contains the operator dashboard, API, database migrations, authorization checks, guarded HTTP header assessment, deterministic risk scoring and PDF reporting. All eight module IDs are registered. Recon, Web Scan, TLS, OWASP, Technology Fingerprint, Nuclei and Enumeration return a restricted or denied outcome at worker admission. The package has no executable integrations for those seven modules. The accepted input registry example is empty. This branch is for isolated offline review.
 
 
+
+## Approved candidate build and test status, 19 November 2026
+
+API/worker and frontend images built at source 0df5564 after fixing TSX encoding. Native PostgreSQL/Redis/Celery tests passed all six cases, including concurrent imports and backup/restore. Current full host tests passed 316 with six service skips. Built API image tests passed 300 with six skips. Five browser fixtures passed. Counts overlap.
+
+A disposable isolated Quick lab job completed using the Headers collector, saved five findings, and returned its PDF. TLS and Technology stayed skipped. The other five scanners remain restricted. This is an incomplete eight-module implementation.
+
+The actual Windows browser runner failed because the configured internal networks had empty effective host bindings. Startup verification now detects this. Internal frontend-to-Mailpit authentication passed, with the host-browser flow still failed. No unrestricted ingress/egress workaround was enabled. Candidate services were stopped after checking idle task counts, preserving their fresh synthetic volume.
+
+Publication remains on hold pending the release gates. Existing operator approval covers the previously scoped builds, disposable integration and lab trials. The detailed private handoff records actual image identities, evidence, operational status, resource changes and retained volume. Existing operational data and services were preserved.
+
 ## Current implementation and acceptance limits
 
 The current reporting pipeline redacts recognized credential/email patterns in copied PDF content and shows report identity and assessment limitations. Review exported PDFs for other private application data before sharing.
