@@ -108,7 +108,7 @@ def analyze(raw, host, registry):
 
 def analyze_tls_session(session, host, registry):
     """Read an already negotiated, verifying client MemoryBIO session; perform no I/O."""
-    if not isinstance(session, ssl.SSLObject) or session.server_side or session.server_hostname != host:
+    if not isinstance(session, (ssl.SSLObject, ssl.SSLSocket)) or session.server_side or session.server_hostname != host:
         raise PermissionError("Expected a client memory session for the exact approved host")
     if not can_start_scan(host, "quick", registry=registry):
         raise PermissionError("No current Quick approval for host")
@@ -135,7 +135,7 @@ def analyze_tls_session(session, host, registry):
                        "not_after": timestamp("notAfter")}}
     raw = json.dumps(capture, sort_keys=True, separators=(",", ":")).encode()
     result = analyze(raw, host, registry)
-    result.update(source="client_memory_tls_session", observation=capture, cipher=cipher[0],
+    result.update(source="verified_tls_socket" if isinstance(session, ssl.SSLSocket) else "client_memory_tls_session", observation=capture, cipher=cipher[0],
                   certificate_sha256=hashlib.sha256(der).hexdigest())
     return result
 

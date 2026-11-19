@@ -61,7 +61,8 @@ QUICK_MODULE_IDS = ['headers', 'ssl_tls', 'tech_fingerprint']
 def module_execution_available(module: str) -> bool:
     """Implementation available in this profile; each job still requires authorization."""
     return settings.SCANNER_BACKEND == "local" and (module == "headers" or
-            (module == "tech_fingerprint" and os.environ.get("ONUS_SHARED_TECH") == "1"))
+            (module == "tech_fingerprint" and os.environ.get("ONUS_SHARED_TECH") == "1") or
+            (module == "ssl_tls" and os.environ.get("ONUS_TLS_FIXTURE") == "1"))
 
 
 def module_ids_for_mode(mode: str) -> list:

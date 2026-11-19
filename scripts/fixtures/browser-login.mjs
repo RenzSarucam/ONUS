@@ -60,6 +60,7 @@ try {
   await page.getByLabel('Verification code').fill(code)
   await page.getByRole('button', {name:'Verify email'}).click()
   await page.waitForURL(base + '/scans')
+  await page.waitForLoadState('networkidle')
   const me = () => ctx.request.get(base + '/api/auth/me', {maxRedirects:0})
   assert.equal((await (await me()).json()).email, email)
   const cookie = (await ctx.cookies(base)).find(c => c.name === 'onus_acceptance_session')
@@ -68,10 +69,12 @@ try {
   await ctx.addCookies([cookie])
   assert.equal((await me()).status(), 401)
   await page.goto(base + '/sign-in')
+  await page.waitForLoadState('networkidle')
   await page.getByLabel('Email', {exact:true}).fill(email)
   await page.getByLabel('Password', {exact:true}).fill(password)
   await page.getByRole('button', {name:'Sign in'}).click()
   await page.waitForURL(base + '/scans')
+  await page.waitForLoadState('networkidle')
   const next = (await ctx.cookies(base)).find(c => c.name === 'onus_acceptance_session')
   assert.ok(next?.httpOnly && next.value !== cookie.value)
   if (quick) {
@@ -91,7 +94,8 @@ try {
       await delay(1000)
     }
     assert.equal(status.status, 'complete')
-    assert.deepEqual(status.modules, {headers:'complete',ssl_tls:'skipped',tech_fingerprint:'skipped'})
+    assert.deepEqual(status.modules, {headers:'complete',ssl_tls:'skipped',
+      tech_fingerprint:process.env.ONUS_ACCEPTANCE_EXPECT_TECH === '1' ? 'complete' : 'skipped'})
     const response = await ctx.request.get(base + '/api/scan/' + identity + '/findings', {maxRedirects:0})
     assert.equal(response.status(), 200)
     const findings = await response.json()

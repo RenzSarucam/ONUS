@@ -89,6 +89,8 @@ def _authorized_mode(scan_id, domain, module, auth):
         require_scan_scope(db, scan, domain, auth)
         if module not in module_ids_for_mode(scan.scan_type):
             raise PermissionError("Module outside approved scope")
+        if module == "ssl_tls" and (domain != "tls-fixture.test" or scan.scan_type != "quick"):
+            raise ExecutionUnavailable("TLS collector restricted to approved HTTPS fixture")
         if module == "tech_fingerprint":
             from tasks.shared_technology import enabled
             if not enabled(domain, scan.scan_type):
@@ -119,7 +121,11 @@ def dispatch_scan(module: str, scan_id: str, domain: str, quick: bool = False) -
         if not module_execution_available(module):
             raise ExecutionUnavailable("Execution unavailable")
         from net_guard import assert_public_host, scan_transport_scope
-        assert_public_host(domain)
+        if module == "ssl_tls":
+            from tasks.tls_collector import destination
+            destination(domain)
+        else:
+            assert_public_host(domain)
         with scan_transport_scope(domain, mode, lambda: _authorized_mode(scan_id, domain, module, auth) == mode):
             return _pure_fn(module)(scan_id, domain, auth)
     except ExecutionUnavailable as exc:

@@ -1,0 +1,63 @@
+"""One verified handshake to the independently approved disposable TLS fixture."""
+import ipaddress
+import os
+import socket
+import ssl
+import time
+from celery.exceptions import SoftTimeLimitExceeded
+from analysis.offline_capture import analyze_tls_session
+from net_guard import require_transport_scope
+from tasks.base_task import build_module_result
+
+
+def destination(host):
+    if host != "tls-fixture.test" or os.environ.get("ONUS_TLS_FIXTURE") != "1":
+        raise PermissionError("TLS fixture scope required")
+    addresses = {r[4][0] for r in socket.getaddrinfo(host,443,type=socket.SOCK_STREAM)}
+    service = {r[4][0] for r in socket.getaddrinfo("tls-fixture",443,type=socket.SOCK_STREAM)}
+    if len(addresses) != 1 or addresses != service:
+        raise PermissionError("TLS fixture DNS mismatch")
+    address = addresses.pop()
+    ip = ipaddress.ip_address(address)
+    networks = map(ipaddress.ip_network, ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
+    if ip.version != 4 or not any(ip in n for n in networks):
+        raise PermissionError("Expected isolated fixture IPv4")
+    return address
+
+
+def collect(scan_id, host):
+    started=time.monotonic()
+    try:
+        require_transport_scope(host)
+        address=destination(host)
+        context=ssl.create_default_context(cafile=os.environ["ONUS_TLS_FIXTURE_CA"])
+        context.check_hostname=True
+        context.verify_mode=ssl.CERT_REQUIRED
+        require_transport_scope(host)
+        with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as raw:
+            raw.settimeout(3)
+            raw.connect((address,443))
+            if raw.getpeername() != (address,443):
+                raise PermissionError("Connected peer mismatch")
+            raw.settimeout(5)
+            with context.wrap_socket(raw,server_hostname=host) as session:
+                require_transport_scope(host)
+                result=analyze_tls_session(session,host,None)
+                require_transport_scope(host)
+        if time.monotonic()-started > 10:
+            raise TimeoutError()
+        observation=result["observation"]["tls"]
+        evidence=(f"Negotiated {observation['protocol']}; cipher {result['cipher']}; "
+                  f"certificate SHA-256 {result['certificate_sha256']}; "
+                  f"valid {observation['not_before']} to {observation['not_after']}. "
+                  "One verified session; protocol and cipher enumeration not performed.")
+        findings=result["module_results"][0]["findings"]
+        findings.append({"module":"ssl_tls","tool":"verified_tls","type":"tls_session_observation",
+                         "title":"Verified TLS session observation","target":host,"evidence":evidence,
+                         "severity":"Informational","confidence":"confirmed","found_by":["ssl_tls"],
+                         "scan_id":scan_id,"source":"live_tls_handshake","observed_at":result["observed_at"]})
+        return build_module_result("ssl_tls",findings,status="success",duration_seconds=time.monotonic()-started)
+    except (TimeoutError,socket.timeout,SoftTimeLimitExceeded):
+        return build_module_result("ssl_tls",[],status="timeout",error="TLS handshake budget exceeded")
+    except Exception:
+        return build_module_result("ssl_tls",[],status="failed",error="TLS scope, trust or handshake validation failed")
