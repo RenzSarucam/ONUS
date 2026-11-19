@@ -31,3 +31,22 @@ def test_tls_timeout_and_cancelled_scope(approved_test_targets,monkeypatch):
     with scan_transport_scope("tls-fixture.test","quick",lambda: False),patch("socket.socket") as socket:
         assert collect("job","tls-fixture.test")["status"]=="failed"
         socket.assert_not_called()
+
+
+def test_revoked_during_connect_prevents_handshake(approved_test_targets,monkeypatch):
+    import target_policy
+    target_policy.TARGET_FILE.write_text('{"targets":[{"host":"tls-fixture.test","modes":["quick"]}]}')
+    monkeypatch.setenv("ONUS_TLS_FIXTURE_CA","fixture.pem")
+    authorized=[True]
+    context=MagicMock()
+    raw=MagicMock()
+    raw.getpeername.return_value=("172.20.0.8",443)
+    raw.connect.side_effect=lambda address: authorized.__setitem__(0,False)
+    manager=MagicMock()
+    manager.__enter__.return_value=raw
+    with scan_transport_scope("tls-fixture.test","quick",lambda: authorized[0]),patch(
+        "tasks.tls_collector.destination",return_value="172.20.0.8"),patch(
+        "tasks.tls_collector.ssl.create_default_context",return_value=context),patch(
+        "tasks.tls_collector.socket.socket",return_value=manager):
+        assert collect("job","tls-fixture.test")["status"]=="failed"
+    context.wrap_socket.assert_not_called()

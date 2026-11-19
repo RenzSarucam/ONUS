@@ -24,9 +24,9 @@ def _confidence_breakdown_line(counts: dict, total: int) -> str:
     if total == 0:
         return ''
     return (
-        f"Of {total} finding(s) in this report, {counts['confirmed']} were confirmed via automated "
-        f"re-verification, {counts['probable']} are probable findings not yet re-verified, and "
-        f"{counts['unverified']} failed re-verification and are flagged for manual review."
+        f"Of {total} finding(s) in this report, {counts['confirmed']} were confirmed from recorded "
+        f"evidence, {counts['probable']} are probable findings requiring further verification, and "
+        f"{counts['unverified']} remain unverified and require manual review."
     )
 
 

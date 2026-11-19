@@ -33,3 +33,9 @@ def test_pdf_identity_and_limits():
     assert str(scan.id) in text
     assert "private-secret" not in text
     assert "Review limitations" in text
+
+def test_confidence_summary_describes_evidence_without_inventing_replays():
+    from reports.generator import _confidence_breakdown_line
+    text = _confidence_breakdown_line({"confirmed":1,"probable":0,"unverified":1},2)
+    assert "failed re-verification" not in text
+    assert "via automated re-verification" not in text

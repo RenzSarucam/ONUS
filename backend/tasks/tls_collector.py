@@ -40,6 +40,7 @@ def collect(scan_id, host):
             if raw.getpeername() != (address,443):
                 raise PermissionError("Connected peer mismatch")
             raw.settimeout(5)
+            require_transport_scope(host)
             with context.wrap_socket(raw,server_hostname=host) as session:
                 require_transport_scope(host)
                 result=analyze_tls_session(session,host,None)

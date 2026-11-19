@@ -115,6 +115,8 @@ def dispatch_scan(module: str, scan_id: str, domain: str, quick: bool = False) -
     quick (tech_fingerprint only) selects WhatWeb-only, skipping WAFW00F's
     active WAF probes — the Quick Assessment profile."""
     try:
+        if module == "tech_fingerprint":
+            raise ExecutionUnavailable("Technology execution consumes authorized Headers evidence only")
         auth = _get_auth(module, scan_id)
         mode = _authorized_mode(scan_id, domain, module, auth)
         quick = mode == 'quick'

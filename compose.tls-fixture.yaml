@@ -1,0 +1,46 @@
+configs:
+  registry:
+    file: ${ONUS_TLS_REGISTRY_FILE:?select synthetic approved registry}
+  tls_cert:
+    file: ${ONUS_TLS_CERT_FILE:?select synthetic fixture certificate}
+  tls_key:
+    file: ${ONUS_TLS_KEY_FILE:?select synthetic fixture key}
+  tls_server:
+    file: ./scripts/tls_https_fixture.py
+services:
+  backend:
+    environment:
+      ONUS_SHARED_TECH: "1"
+      ONUS_TLS_FIXTURE: "1"
+      ONUS_TLS_FIXTURE_CA: /tls-ca.pem
+    configs:
+      - source: tls_cert
+        target: /tls-ca.pem
+  worker:
+    environment:
+      ONUS_SHARED_TECH: "1"
+      ONUS_TLS_FIXTURE: "1"
+      ONUS_TLS_FIXTURE_CA: /tls-ca.pem
+    configs:
+      - source: tls_cert
+        target: /tls-ca.pem
+  tls-fixture:
+    image: ${ONUS_ACCEPTANCE_APP_IMAGE}
+    pull_policy: never
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    command: [python, /tls-fixture.py]
+    configs:
+      - source: tls_cert
+        target: /fixture-cert.pem
+      - source: tls_key
+        target: /fixture-key.pem
+      - source: tls_server
+        target: /tls-fixture.py
+    networks:
+      lab: {aliases: [tls-fixture.test]}
+    mem_limit: 64m
+    cpus: 0.25
+    pids_limit: 32

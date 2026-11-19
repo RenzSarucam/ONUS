@@ -39,3 +39,35 @@ def test_headers_task_shares_single_response(approved_test_targets,monkeypatch):
     expanded=expand([result])
     assert [r["status"] for r in expanded]==["success","success"]
     assert expanded[1]["findings"][0]["source"]=="live_http_response"
+
+
+def test_retry_replaces_both_shared_modules():
+    from tasks.scan_orchestrator import _merge_retry_results
+    previous=[{"module":"headers","status":"failed"},
+              {"module":"tech_fingerprint","status":"skipped"},
+              {"module":"ssl_tls","status":"skipped"}]
+    retry=[{"module":"headers","status":"success",
+            "shared_technology":{"module":"tech_fingerprint","status":"success"}}]
+    with patch("tasks.scan_orchestrator._finalize") as finalize:
+        _merge_retry_results(retry,"job","juiceshop.test",previous,["headers"])
+    merged=finalize.call_args.args[0]
+    assert [r["status"] for r in merged]==["success","success","skipped"]
+
+
+def test_cancellation_after_interpretation_discards_results(approved_test_targets,monkeypatch):
+    import target_policy
+    target_policy.TARGET_FILE.write_text('{"targets":[{"host":"juiceshop.test","modes":["quick"]}]}')
+    monkeypatch.setenv("ONUS_SHARED_TECH","1")
+    parent={"module":"headers","status":"success","http_observation":{"scan_id":"job",
+            "domain":"juiceshop.test","observed_at":"2026-11-19T00:00:00Z","headers":{"Server":"Caddy"}}}
+    with patch("tasks.dispatch._authorized_mode",side_effect=["quick",PermissionError()]):
+        result=derive(parent,"job","juiceshop.test")
+    assert result["status"]=="failed" and result["findings"]==[]
+
+
+def test_standalone_technology_dispatch_cannot_add_request(monkeypatch):
+    from tasks.dispatch import dispatch_scan
+    monkeypatch.setenv("ONUS_SHARED_TECH","1")
+    with patch("tasks.dispatch._pure_fn") as pure:
+        assert dispatch_scan("tech_fingerprint","job","juiceshop.test")["status"]=="skipped"
+        pure.assert_not_called()

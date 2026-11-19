@@ -332,7 +332,7 @@ class TestConfidenceDisplay:
         f2 = _finding(title='B'); f2['confidence'] = 'unverified'
         text = " ".join(self._render([f1, f2]).split())
         assert '1 were confirmed' in text
-        assert '1 failed re-verification' in text
+        assert '1 remain unverified' in text
 
     def test_sort_order_is_tier_then_priority_then_cvss(self):
         from reports.generator import generate_pdf

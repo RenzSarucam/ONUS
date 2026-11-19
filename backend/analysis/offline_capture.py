@@ -107,9 +107,9 @@ def analyze(raw, host, registry):
 
 
 def analyze_tls_session(session, host, registry):
-    """Read an already negotiated, verifying client MemoryBIO session; perform no I/O."""
+    """Read an already negotiated, verifying client TLS session; initiate no I/O."""
     if not isinstance(session, (ssl.SSLObject, ssl.SSLSocket)) or session.server_side or session.server_hostname != host:
-        raise PermissionError("Expected a client memory session for the exact approved host")
+        raise PermissionError("Expected a client TLS session for the exact approved host")
     if not can_start_scan(host, "quick", registry=registry):
         raise PermissionError("No current Quick approval for host")
     if session.context.verify_mode != ssl.CERT_REQUIRED or not session.context.check_hostname:

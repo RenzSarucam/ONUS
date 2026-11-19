@@ -289,3 +289,53 @@ def test_imported_supplement_api(approved_test_targets, monkeypatch):
         scan = db.get(Scan, identity)
         assert scan.status == ScanStatus.failed and scan.module_statuses["ssl_tls"] == "skipped"
         assert scan.raw_findings is None and scan.risk_score is None
+
+
+@pytest.mark.skipif(os.environ.get("ONUS_DISPOSABLE_DB_TEST") != "1", reason="requires disposable PostgreSQL")
+def test_shared_technology_native_persistence(approved_test_targets, monkeypatch):
+    import json
+    import target_policy
+    from datetime import datetime, timezone
+    from tasks.shared_technology import derive
+    from routers.scan import get_findings
+    from routers.report import download_report
+
+    url = make_url(settings.DATABASE_URL)
+    assert (url.host, url.database) == ("127.0.0.1", "review")
+    monkeypatch.setenv("ONUS_SHARED_TECH", "1")
+    monkeypatch.setenv("ONUS_LOCAL_LAB_JUICESHOP", "1")
+    monkeypatch.setattr(settings, "SCANNER_BACKEND", "local")
+    monkeypatch.setattr(settings, "REQUIRE_AUTH", True)
+    target_policy.TARGET_FILE.write_text(json.dumps({"targets":[{"host":"juiceshop.test","modes":["quick"]}]}))
+    with SessionLocal() as db:
+        user = User(email=f"{uuid4()}@fixture.invalid", email_verified=True)
+        db.add(user)
+        db.flush()
+        monkeypatch.setattr(settings, "OPERATOR_EMAILS", user.email)
+        scan = Scan(domain="juiceshop.test", scan_type="quick", user_id=user.id, authorized=True,
+                    credentialed=False, status=ScanStatus.running,
+                    module_statuses={"headers":"running","tech_fingerprint":"queued","ssl_tls":"skipped"})
+        db.add(scan)
+        db.commit()
+        parent = build_module_result("headers", [], status="success")
+        parent["http_observation"] = {"scan_id":str(scan.id),"domain":scan.domain,
+             "observed_at":datetime.now(timezone.utc).isoformat(),"headers":{"Server":"Caddy"}}
+        result = derive(parent,str(scan.id),scan.domain)
+        assert result["status"] == "success" and len(result["findings"]) == 1
+        with patch("analysis.ollama_client.analyse",return_value={"ai_unavailable":True}), patch(
+            "tasks.auth_store.delete_scan_auth"), patch("tasks.scan_orchestrator._prune_zap_session"):
+            _finalize([parent,result,build_module_result("ssl_tls",[],status="skipped")],str(scan.id),scan.domain)
+        db.refresh(scan)
+        assert scan.status == ScanStatus.complete
+        assert scan.module_statuses["tech_fingerprint"] == "complete"
+        assert scan.ai_analysis["findings"][0]["source"] == "live_http_response"
+        assert scan.ai_analysis["findings"][0]["scan_id"] == str(scan.id)
+        with patch("security.get_current_user",return_value=user):
+            output = get_findings(scan.id,MagicMock(),db)
+            assert len(output.findings) == 1 and output.risk_score == 0
+            assert download_report(scan.id,MagicMock(),db).media_type == "application/pdf"
+        report = db.query(Report).filter(Report.scan_id == scan.id).one()
+        from pypdf import PdfReader
+        from io import BytesIO
+        text = "\n".join(p.extract_text() for p in PdfReader(BytesIO(report.pdf_data)).pages)
+        assert "Caddy" in text and "tech_fingerprint" in text

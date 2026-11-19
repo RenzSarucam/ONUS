@@ -11,8 +11,11 @@ MEMBERS = {"dashboard": {"frontend", "backend", "ingress"}, "database": {"postgr
            "lab": {"juice-shop", "worker"}, "edge": {"ingress"}}
 
 
-def verify(project, networks, containers):
-    expected = {project + "_" + key for key in MEMBERS}
+def verify(project, networks, containers, tls_fixture=False):
+    members = {key: set(items) for key, items in MEMBERS.items()}
+    if tls_fixture:
+        members["lab"].add("tls-fixture")
+    expected = {project + "_" + key for key in members}
     if {n["Name"] for n in networks} != expected:
         raise ValueError("Unexpected project networks")
     by_id = {c["Id"]: c for c in containers}
@@ -27,10 +30,10 @@ def verify(project, networks, containers):
             if c["State"]["Status"] != "exited" or c["State"]["ExitCode"] != 0:
                 raise ValueError("Migration did not finish successfully")
             continue
-        permitted = {project + "_" + key for key, peers in MEMBERS.items() if service in peers}
+        permitted = {project + "_" + key for key, peers in members.items() if service in peers}
         if not c["State"]["Running"] or set(c["NetworkSettings"]["Networks"]) != permitted:
             raise ValueError("Unexpected container connectivity")
-    if set(services) != set.union(*MEMBERS.values()) | {"migrate"}:
+    if set(services) != set.union(*members.values()) | {"migrate"}:
         raise ValueError("Incomplete acceptance stack")
     for service, target, published in (("ingress", 8080, 23000), ("ingress", 8081, 23025)):
         ports = services[service]["NetworkSettings"].get("Ports", {})
@@ -42,7 +45,7 @@ def verify(project, networks, containers):
             if identity not in by_id:
                 raise ValueError("Foreign peer on acceptance network")
             peers.add(by_id[identity]["Config"]["Labels"]["com.docker.compose.service"])
-        if (n["Internal"] != (n["Name"] != project + "_edge")) or peers != MEMBERS[n["Name"][len(project) + 1:]]:
+        if (n["Internal"] != (n["Name"] != project + "_edge")) or peers != members[n["Name"][len(project) + 1:]]:
             raise ValueError("Unexpected live network peers")
     mounts = [m for m in services["postgres"]["Mounts"] if m["Destination"] == "/var/lib/postgresql/data"]
     if len(mounts) != 1 or mounts[0].get("Name") != project + "_pgdata":
@@ -59,9 +62,10 @@ def main():
     label = "label=com.docker.compose.project=" + project
     ids = docker("ps", "-aq", "--filter", label).splitlines()
     nets = docker("network", "ls", "-q", "--filter", label).splitlines()
-    if len(ids) != 9 or len(nets) != 6:
+    tls_fixture = os.environ.get("ONUS_ACCEPTANCE_TLS_FIXTURE") == "1"
+    if len(ids) != 9 + int(tls_fixture) or len(nets) != 6:
         raise ValueError("Expected nine project containers and six networks")
-    verify(project, json.loads(docker("network", "inspect", *nets)), json.loads(docker("inspect", *ids)))
+    verify(project, json.loads(docker("network", "inspect", *nets)), json.loads(docker("inspect", *ids)), tls_fixture=tls_fixture)
     print("PASS project identity, migration exit, network memberships and database mount")
 
 
