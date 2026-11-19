@@ -40,7 +40,7 @@ def test_nuclei_emits_only_fixed_missing_csp_finding():
                                  response="TOKEN_SECRET"), DOMAIN, ORIGIN, [observation()])
     assert result == [{"module": "nuclei", "tool": "nuclei", "type": "missing_csp",
                        "title": "Missing Content-Security-Policy header", "target": DOMAIN,
-                       "evidence": "Content-Security-Policy: not set", "severity": "Medium",
+                       "evidence": "No CSP set - XSS mitigation policy absent", "severity": "Medium",
                        "confidence": "unverified", "found_by": ["nuclei"]}]
 
 

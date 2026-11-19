@@ -26,3 +26,17 @@ def test_bounded_lab_refuses_other_origin(approved_test_targets):
     with patch("tasks.bounded_web.transport_deadline",return_value=nullcontext()),patch("tasks.dispatch._authorized_mode",return_value="full"),patch("tasks.bounded_web.guarded_get") as get:
         assert collect("owasp","job","fixture.example")["status"]=="failed"
         get.assert_not_called()
+
+
+def test_duplicate_csp_observation_correlates_with_headers():
+    from analysis.contained_web_checks import owasp
+    from analysis.aggregator import aggregate
+    from tasks.headers import _check_csp
+    from tasks.base_task import build_module_result
+    def fetch(path):
+        return {"status":200,"headers":{},"body":b'{"user":{}}'}
+    first=build_module_result("headers",_check_csp("","juiceshop.test"))
+    second=owasp("juiceshop.test",fetch)
+    findings=[f for f in aggregate([first,second])["findings"] if f["type"]=="missing_csp"]
+    assert len(findings)==1
+    assert set(findings[0]["found_by"])=={"headers","owasp"}

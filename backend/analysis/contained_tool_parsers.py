@@ -167,7 +167,7 @@ def parse_nuclei(raw: bytes, domain: str, proxy_origin: str,
     if not found:
         return []
     return [_finding("nuclei", domain, "missing_csp", "Missing Content-Security-Policy header",
-                     "Content-Security-Policy: not set", "Medium")]
+                     "No CSP set - XSS mitigation policy absent", "Medium")]
 
 
 def _fingerprint(observation):

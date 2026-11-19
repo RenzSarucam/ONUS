@@ -159,7 +159,7 @@ def owasp(domain: str, fetch) -> dict:
             assessed.append(label)
             if path == "/" and not reply["headers"].get("content-security-policy", "").strip():
                 findings.append(_finding("owasp", domain, "missing_csp", "Content-Security-Policy header missing",
-                                         "Content-Security-Policy: not set", "Medium", "confirmed"))
+                                         "No CSP set - XSS mitigation policy absent", "Medium", "confirmed"))
             elif path == _QUOTE:
                 if _BASELINE not in replies:
                     unavailable.append(label)

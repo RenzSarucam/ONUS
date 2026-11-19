@@ -69,7 +69,7 @@ def test_empty_identity_or_spa_and_shared_sql_errors_do_not_report_vulnerabiliti
                    IDENTITY: response(identity)})
     result = owasp("juiceshop.test", fetch)
     assert [f["type"] for f in result["findings"]] == ["missing_csp"]
-    assert result["findings"][0]["evidence"] == "Content-Security-Policy: not set"
+    assert result["findings"][0]["evidence"] == "No CSP set - XSS mitigation policy absent"
 
 
 @pytest.mark.parametrize("domain", ["example.com", "juiceshop.test.evil.test", "JUICESHOP.TEST", "juiceshop.test/"])

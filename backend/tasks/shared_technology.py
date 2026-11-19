@@ -28,7 +28,9 @@ def derive(parent, scan_id, domain):
             finding.update(tool="shared_guarded_http", source="live_http_response",
                            scan_id=scan_id, observed_at=observation["observed_at"])
             finding["evidence"] = finding["evidence"].replace("Supplied capture: ", "Observed response: ", 1)
-        return build_module_result("tech_fingerprint", findings, status="success")
+        envelope = build_module_result("tech_fingerprint", findings, status="success")
+        envelope.update(request_count=0, request_budget=0)
+        return envelope
     except Exception:
         return build_module_result("tech_fingerprint", [], status="failed", error="Shared observation refused")
 
