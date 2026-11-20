@@ -6,7 +6,9 @@ from tasks.base_task import build_module_result
 
 
 def enabled(domain, mode="quick"):
-    return os.environ.get("ONUS_SHARED_TECH") == "1" and domain == "juiceshop.test" and (mode == "quick" or (mode == "full" and os.environ.get("ONUS_LAB_FULL") == "1"))
+    return (os.environ.get("ONUS_SHARED_TECH") == "1" and mode in ("quick", "full") and
+            ((domain != "juiceshop.test" and os.environ.get("ONUS_APPROVED_HTTP") == "1") or
+             (domain == "juiceshop.test" and (mode == "quick" or os.environ.get("ONUS_LAB_FULL") == "1"))))
 
 
 def derive(parent, scan_id, domain):

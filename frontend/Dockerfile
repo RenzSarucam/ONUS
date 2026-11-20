@@ -1,9 +1,8 @@
 # NOTE: this project's lockfile is package-lock.json (npm), not
 # pnpm-lock.yaml â€” verified by inspection, not assumed. A pnpm build with
 # --frozen-lockfile would fail immediately since no pnpm lockfile exists.
-# Pulled from AWS's public ECR mirror of Docker Hub official images to avoid
-# Docker Hub's anonymous pull rate limit failing CI builds (identical image).
-ARG NODE_BASE=public.ecr.aws/docker/library/node:20-alpine
+# Reviewed 2026-11-19: Node 24 LTS Alpine manifest index, pinned for rebuilds.
+ARG NODE_BASE=node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
 FROM scratch AS dependency_archives
 FROM ${NODE_BASE} AS builder
 ARG REQUIRE_ACCEPTANCE_ARCHIVES=0
@@ -30,8 +29,11 @@ LABEL io.onus.acceptance.component="frontend"
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
-COPY --from=builder /app/.next/standalone ./
-COPY --from=builder /app/.next/static ./.next/static
-COPY --from=builder /app/public ./public
+ENV HOSTNAME=0.0.0.0 PORT=3000
+COPY --from=builder --chown=node:node /app/.next/standalone ./
+COPY --from=builder --chown=node:node /app/.next/static ./.next/static
+COPY --from=builder --chown=node:node /app/public ./public
+USER node
 EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD ["node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 CMD ["node", "server.js"]

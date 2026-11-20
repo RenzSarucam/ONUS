@@ -52,3 +52,9 @@ app.include_router(verify_router)
 app.include_router(auth_router)
 
 app.include_router(evidence_router)
+from routers.engagements import router as engagements_router
+app.include_router(engagements_router)
+from routers.health import router as health_router
+app.include_router(health_router)
+from routers.contained import router as contained_router
+app.include_router(contained_router)

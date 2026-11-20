@@ -45,6 +45,7 @@ export interface AuthConfigWire {
 export type ScanMode = 'quick' | 'full'
 
 export interface ScanRequestBody {
+  approval_id?: string
   domain: string
   authorized: boolean
   // 'quick' = passive-only assessment (no ownership needed); 'full' = active
@@ -103,6 +104,12 @@ export interface ScanStatusResponse {
 
 // ── Findings ────────────────────────────────────────────────────────────────
 export interface ApiFinding {
+  type?: string
+  target?: string
+  tool?: string
+  found_by?: string[]
+  details?: Record<string, unknown>
+  provenance?: Record<string, unknown>
   title: string
   description?: string
   severity: Severity
@@ -119,7 +126,25 @@ export interface ApiFinding {
   verification_note?: string
 }
 
+export interface ModuleExecution {
+  module: string
+  status: string
+  assessed?: string[]
+  not_assessed?: string[]
+  error?: string | null
+  provenance?: Record<string, unknown> | null
+  coverage?: unknown
+  source?: unknown
+  request_count?: number | null
+  request_budget?: number | null
+  tool_statuses?: Record<string, string>
+  tool_images?: Record<string, string>
+}
+
 export interface FindingsResponse {
+  module_execution?: ModuleExecution[]
+  scan_metadata?: Record<string, unknown>
+  incomplete_modules_warning?: string | null
   ai_unavailable?: boolean | null
   executive_summary: string
   risk_score: number
@@ -367,13 +392,8 @@ export interface AuthProviders {
 }
 
 export async function getAuthProviders(): Promise<AuthProviders> {
-  try {
-    const res = await fetch('/api/auth/providers', authInit)
-    return await handle<AuthProviders>(res)
-  } catch {
-    // Unreachable backend: assume self-hosted (no hosted-only UI is shown).
-    return { password: true, google: false, github: false, require_auth: false }
-  }
+  const res = await fetch('/api/auth/providers', authInit)
+  return handle<AuthProviders>(res)
 }
 
 export async function getMe(): Promise<AuthUser | null> {
@@ -387,3 +407,35 @@ export const issueDomainChallenge = (domain: string, method: 'meta_tag' | 'http_
 
 export const checkDomainChallenge = (verificationId: string) =>
   postJson<DomainCheckResult>(`/api/verify/domain/${verificationId}/check`)
+export interface AssessmentApproval {
+  id: string
+  application_id: string
+  approved_by: string
+  evidence_reference: string
+  evidence_sha256: string
+  modules: string[]
+  starts_at: string
+  expires_at: string
+  revoked_at: string | null
+  operator_attested: boolean
+}
+export interface ApplicationRecord {
+  id: string
+  name: string
+  domain: string
+  developer_contact: string
+  approvals: AssessmentApproval[]
+}
+export async function getApplications(): Promise<ApplicationRecord[]> {
+  const response = await fetch('/api/applications', authInit)
+  return (await handle<{applications: ApplicationRecord[]}>(response)).applications
+}
+export function createApplication(body: {name: string; domain: string; developer_contact: string}) {
+  return postJson<{id: string}>('/api/applications', body)
+}
+export function recordApproval(applicationId: string, body: Omit<AssessmentApproval, 'id' | 'application_id' | 'revoked_at'>) {
+  return postJson<AssessmentApproval>(`/api/applications/${applicationId}/approvals`, body)
+}
+export function revokeApproval(id: string) {
+  return postJson(`/api/approvals/${id}/revoke`)
+}

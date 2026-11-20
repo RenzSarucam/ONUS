@@ -58,7 +58,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
             if (cancelled) return
             if (user) setPhase('authed')
             // Not authenticated: preserve the intended destination.
-            else router.replace(`/sign-in?next=${encodeURIComponent(pathname)}`)
+            else router.replace(`/sign-in?next=${encodeURIComponent(pathname + window.location.search + window.location.hash)}`)
           })
           .catch(() => {
             if (!cancelled) setPhase('error')

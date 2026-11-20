@@ -185,21 +185,18 @@ _TLS_DEFAULT_REMEDIATION = (
 # the opposite - the target uniformly rejected the probe, which is usually a
 # sign the control is *working*, not N misconfigurations.
 _COLLAPSE_DESCRIPTION = (
-    'This is not {count} separate findings - it means {count} different '
-    'probed paths all received the exact same HTTP response (status and '
-    'size), which almost always indicates a single catch-all page (a WAF '
-    'block page, a custom 404/403, or a login-wall redirect) rather than '
-    '{count} distinct exposures. The full list of paths that hit this '
-    'response is in the Technical Appendix.'
+    '{count} observations were grouped by target, finding type, HTTP status '
+    'and approximate response length. Response bodies were not compared; '
+    'this grouping cannot establish identical content, a blanket denial, '
+    'or the absence of distinct exposures. Original observations and the '
+    'complete path list are retained for review.'
 )
 _COLLAPSE_REMEDIATION = (
-    'No per-path action is needed for this entry specifically - it exists '
-    'to show the enumeration scan was mostly answered by one blanket '
-    'response, which is expected behind a WAF or a consistent 403/404 '
-    'handler. Check the appendix\'s path list for anything unexpected '
-    '(e.g. a sensitive filename that should return a different status), '
-    'and confirm the blanket response itself does not leak information '
-    '(verbose error pages, stack traces) beyond the status code.'
+    '1) Review each retained observation and its affected path. '
+    '2) Within the approved scope, compare actual response content and access '
+    'requirements before concluding that paths share a catch-all response. '
+    '3) Remediate any individually confirmed exposure and re-assess that path; '
+    'similar response lengths alone do not justify dismissing it.'
 )
 
 

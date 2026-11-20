@@ -11,6 +11,9 @@ from tasks.base_task import build_module_result
 
 
 def destination(host):
+    if host != "tls-fixture.test" and os.environ.get("ONUS_APPROVED_TLS") == "1":
+        from net_guard import resolve_public_ips
+        return resolve_public_ips(host)[0]
     if host != "tls-fixture.test" or os.environ.get("ONUS_TLS_FIXTURE") != "1":
         raise PermissionError("TLS fixture scope required")
     addresses = {r[4][0] for r in socket.getaddrinfo(host,443,type=socket.SOCK_STREAM)}
@@ -28,22 +31,24 @@ def destination(host):
 def collect(scan_id, host):
     started=time.monotonic()
     try:
-        require_transport_scope(host)
+        mode = require_transport_scope(host)
         address=destination(host)
-        context=ssl.create_default_context(cafile=os.environ["ONUS_TLS_FIXTURE_CA"])
+        context=(ssl.create_default_context(cafile=os.environ["ONUS_TLS_FIXTURE_CA"])
+                 if host == "tls-fixture.test" else ssl.create_default_context())
         context.check_hostname=True
         context.verify_mode=ssl.CERT_REQUIRED
         require_transport_scope(host)
-        with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as raw:
+        family = socket.AF_INET6 if ipaddress.ip_address(address).version == 6 else socket.AF_INET
+        with socket.socket(family,socket.SOCK_STREAM) as raw:
             raw.settimeout(3)
             raw.connect((address,443))
-            if raw.getpeername() != (address,443):
+            if raw.getpeername()[:2] != (address,443):
                 raise PermissionError("Connected peer mismatch")
             raw.settimeout(5)
             require_transport_scope(host)
             with context.wrap_socket(raw,server_hostname=host) as session:
                 require_transport_scope(host)
-                result=analyze_tls_session(session,host,None)
+                result=analyze_tls_session(session,host,None,mode=mode)
                 require_transport_scope(host)
         if time.monotonic()-started > 10:
             raise TimeoutError()

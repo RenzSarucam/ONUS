@@ -190,6 +190,17 @@ def enforce_rate_limit(bucket: str, limit: int, window_seconds: int) -> None:
 
 
 # ── Sessions ─────────────────────────────────────────────────────────────────
+def browser_cookie_name(name: str) -> str:
+    """Secure cookies must resist injection by a sibling subdomain."""
+    if settings.SESSION_COOKIE_SECURE:
+        return "__Host-" + name.removeprefix("__Host-")
+    return name
+
+
+def session_cookie_name() -> str:
+    return browser_cookie_name(settings.SESSION_COOKIE_NAME)
+
+
 def _session_key(token: str) -> str:
     return f"session:{token}"
 
@@ -248,7 +259,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)):
     """Resolve the session cookie to a User, or None. Import models lazily to
     avoid a circular import at module load."""
     from models import User
-    token = request.cookies.get(settings.SESSION_COOKIE_NAME)
+    token = request.cookies.get(session_cookie_name())
     try:
         user_id = resolve_session(token)
     except _redis.RedisError:

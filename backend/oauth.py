@@ -98,10 +98,9 @@ def build_authorize_url(provider: str, redirect_uri: str, r=None) -> str:
 
 
 def _pop_state(state: str, provider: str, r) -> dict:
-    raw = r.get(_state_key(state))
+    raw = r.getdel(_state_key(state))
     if not raw:
         raise OAuthError("Invalid or expired state")
-    r.delete(_state_key(state))  # one-time use
     data = json.loads(raw)
     if data.get("provider") != provider:
         raise OAuthError("State/provider mismatch")
@@ -150,8 +149,7 @@ def _fetch_identity(provider: str, access_token: str) -> dict:
     if provider == "google":
         pid = info.get("sub")
         email = info.get("email")
-        # Spec: emails returned from Google are considered verified.
-        verified = True
+        verified = info.get("email_verified") is True
         metadata = {"name": info.get("name"), "picture": info.get("picture")}
     else:  # github
         pid = info.get("id")
@@ -198,11 +196,12 @@ def upsert_oauth_user(db, identity: dict):
     create OR link — an unverified provider email can't take over an account.
     """
     from models import User, AuthProvider
+    from sqlalchemy.exc import IntegrityError
 
     provider = identity["provider"]
     pid = identity["provider_user_id"]
     email = identity["email"]
-    verified = identity["email_verified"]
+    verified = identity["email_verified"] is True
 
     # 1. Known provider identity -> straight login.
     link = db.query(AuthProvider).filter(
@@ -210,29 +209,46 @@ def upsert_oauth_user(db, identity: dict):
         AuthProvider.provider_user_id == pid,
     ).first()
     if link:
+        user = db.query(User).filter(User.id == link.user_id).populate_existing().with_for_update().first()
+        if user is None or (not user.email_verified and not verified):
+            raise OAuthError("Provider email is not verified")
+        if not user.email_verified:
+            user.password_hash = None
+            user.email_verified = True
         link.provider_metadata = identity.get("metadata")
         db.commit()
-        return db.query(User).filter(User.id == link.user_id).first()
+        return user
 
     # From here we create or link an account, which requires a verified email.
     if not verified:
         raise OAuthError("Provider email is not verified")
 
     # 2. Existing account with this email -> LINK the provider (no duplicate).
-    user = db.query(User).filter(User.email == email).first()
+    user = db.query(User).filter(User.email == email).populate_existing().with_for_update().first()
     if user:
         db.add(AuthProvider(user_id=user.id, provider=provider,
                             provider_user_id=pid, provider_metadata=identity.get("metadata")))
         if not user.email_verified:
+            # A password chosen before mailbox proof is not an established
+            # credential. Never promote it when a provider proves ownership.
+            user.password_hash = None
             user.email_verified = True
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError as exc:
+            db.rollback()
+            raise OAuthError("Concurrent identity update; retry sign-in") from exc
         return user
 
     # 3. New OAuth-only account (no password; email pre-verified).
     user = User(email=email, password_hash=None, email_verified=True)
     db.add(user)
-    db.flush()
-    db.add(AuthProvider(user_id=user.id, provider=provider,
-                        provider_user_id=pid, provider_metadata=identity.get("metadata")))
-    db.commit()
+    try:
+        db.flush()
+        db.add(AuthProvider(user_id=user.id, provider=provider,
+                            provider_user_id=pid, provider_metadata=identity.get("metadata")))
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise OAuthError("Concurrent identity update; retry sign-in") from exc
     return user

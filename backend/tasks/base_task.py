@@ -27,21 +27,21 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 SCAN_MODULES = [
     {'id': 'recon', 'label': 'Recon', 'icon_hint': 'network',
-     'description': 'DNS enumeration, subdomain discovery, WHOIS lookups, and open port detection.'},
+     'description': 'Bounded DNS and robots.txt observations; port, subdomain and WHOIS enumeration not assessed.'},
     {'id': 'webscan', 'label': 'Web Scan', 'icon_hint': 'web',
-     'description': 'Active vulnerability scanning via OWASP ZAP and Nikto, plus JS-aware crawling with Katana.'},
+     'description': 'Contained ZAP, Nikto and Katana profile; unavailable until independent runtime isolation is accepted.'},
     {'id': 'ssl_tls', 'label': 'SSL/TLS', 'icon_hint': 'lock',
-     'description': 'Certificate validity, cipher strength, protocol versions, and HSTS enforcement.'},
+     'description': 'One verified TLS session, certificate dates and negotiated protocol/cipher; enumeration not performed.'},
     {'id': 'headers', 'label': 'Headers', 'icon_hint': 'list',
      'description': 'Checks all security response headers: CSP, X-Frame-Options, HSTS, CORS, and more.'},
     {'id': 'owasp', 'label': 'OWASP Top 10', 'icon_hint': 'alert',
-     'description': 'Tests for injection, broken auth, XSS, IDOR, security misconfigurations, and open redirects.'},
+     'description': 'Five bounded public indicators with explicit partial coverage; comprehensive OWASP Top 10 not assessed.'},
     {'id': 'tech_fingerprint', 'label': 'Tech Fingerprint', 'icon_hint': 'fingerprint',
-     'description': 'Identifies CMS, frameworks, and outdated software; detects WAF presence.'},
+     'description': 'Product observations from the authorized Headers response; no version vulnerability or WAF inference.'},
     {'id': 'nuclei', 'label': 'Nuclei CVE Scan', 'icon_hint': 'target',
-     'description': 'Template-based scanning for known CVEs, misconfigurations, and exposed panels.'},
+     'description': 'Contained reviewed-template checks; no general CVE coverage until templates are implemented and accepted.'},
     {'id': 'enumeration', 'label': 'Dir Enumeration', 'icon_hint': 'folder',
-     'description': 'Brute-forces hidden files, directories, and admin panels via FFUF.'},
+     'description': 'Contained bounded FFUF path observations, with baseline suppression; runtime acceptance required.'},
 ]
 SCAN_MODULE_IDS = [m['id'] for m in SCAN_MODULES]
 
@@ -60,11 +60,14 @@ QUICK_MODULE_IDS = ['headers', 'ssl_tls', 'tech_fingerprint']
 
 def module_execution_available(module: str) -> bool:
     """Implementation available in this profile; each job still requires authorization."""
+    if module in ("nuclei", "enumeration", "webscan"):
+        from tasks.contained_tool import runtime_available
+        return settings.SCANNER_BACKEND == "local" and runtime_available(module)
     return settings.SCANNER_BACKEND == "local" and (module == "headers" or
             (module == "tech_fingerprint" and os.environ.get("ONUS_SHARED_TECH") == "1") or
-            (module == "ssl_tls" and os.environ.get("ONUS_TLS_FIXTURE") == "1") or
-            (module in ("recon", "owasp") and os.environ.get("ONUS_CONTAINED_WEB") == "1"
-             and os.environ.get("ONUS_LAB_FULL") == "1"))
+            (module == "ssl_tls" and (os.environ.get("ONUS_TLS_FIXTURE") == "1" or os.environ.get("ONUS_APPROVED_TLS") == "1")) or
+            (module in ("recon", "owasp") and (os.environ.get("ONUS_APPROVED_HTTP") == "1" or
+             (os.environ.get("ONUS_CONTAINED_WEB") == "1" and os.environ.get("ONUS_LAB_FULL") == "1"))))
 
 
 def module_ids_for_mode(mode: str) -> list:

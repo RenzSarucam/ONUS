@@ -1,5 +1,15 @@
 # ONUS local review candidate
 
+## Remediation source, 20 November 2026
+
+Security, report accuracy, durable developer approval and frontend fixes are being
+implemented on local `main`. See [Remediation status](docs/REMEDIATION_STATUS.md)
+for current verification and remaining gates. Changes are not deployed or pushed.
+The contained tool broker has source and offline checks, but Docker is currently
+unavailable; Nuclei, FFUF and Web Scan remain disabled without accepted runtime
+manifests. Earlier runtime snapshots below are historical evidence only.
+
+
 This clean-history candidate contains the operator dashboard, authenticated API, database migrations, guarded collectors, deterministic scoring and downloadable PDF reports. All eight module IDs remain registered. The default target registry is empty. Execution requires exact current authorization and independent module gates.
 
 

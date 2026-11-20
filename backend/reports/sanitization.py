@@ -1,6 +1,8 @@
 """Sanitize copies of report content while preserving private source records."""
 import re
 
+_SECRET_KEYS = {"authorization", "proxy_authorization", "cookie", "set_cookie", "password", "passwd", "access_token", "refresh_token", "api_key", "client_secret", "session_token"}
+
 _PATTERNS = [
     (re.compile(r"(?im)\b(?:authorization|proxy-authorization|cookie|set-cookie)\s*:[^\r\n]*"), "[REDACTED HEADER]"),
     (re.compile(r"""(?i)(["']?(?:password|passwd|access_token|refresh_token|api_key|client_secret|session_token)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s&;,<>]+)"""), r"\1[REDACTED]"),
@@ -11,7 +13,7 @@ _PATTERNS = [
 
 def sanitize_report(value):
     if isinstance(value, dict):
-        return {key: sanitize_report(item) for key, item in value.items()}
+        return {key: "[REDACTED]" if str(key).lower().replace("-", "_") in _SECRET_KEYS else sanitize_report(item) for key, item in value.items()}
     if isinstance(value, list):
         return [sanitize_report(item) for item in value]
     if isinstance(value, str):

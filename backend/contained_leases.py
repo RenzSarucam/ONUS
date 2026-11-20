@@ -32,7 +32,8 @@ _DENIED = {"allowed": False, "remaining": 0}
 
 def enabled(module, domain, mode):
     """Feature availability only; every operation also checks current scope."""
-    return (type(module) is str and module in POLICY and domain == "juiceshop.test"
+    return (type(module) is str and module in POLICY
+            and (domain == "juiceshop.test" or os.environ.get("ONUS_APPROVED_HTTP") == "1")
             and mode == "full" and settings.REQUIRE_AUTH is True
             and settings.SCANNER_BACKEND == "local" and os.environ.get("ONUS_LAB_FULL") == "1"
             and module in {value.strip() for value in os.environ.get("ONUS_CONTAINED_TOOLS", "").split(",")})
@@ -64,6 +65,10 @@ def _authorize(db, scan, module, domain=None, lease=None):
             or (lease is not None and lease.get("owner_id") != str(scan.user_id))):
         _refuse()
     require_scan_scope(db, scan, scan.domain, None)
+    if lease is not None and lease.get("runtime") is not None:
+        from tasks.contained_tool import runtime_record
+        if runtime_record(module) != lease["runtime"]:
+            _refuse()
 
 
 def _raw(scan):
@@ -107,11 +112,15 @@ def _live(lease):
             and math.isfinite(deadline) and time.time() < deadline)
 
 
-def enqueue(db, scan_id, domain, module) -> str:
+def enqueue(db, scan_id, domain, module, *, runtime=None) -> str:
     """Queue one request; pending requests are idempotent, live claims exclusive."""
     try:
         scan = _locked(db, scan_id)
         _authorize(db, scan, module, domain)
+        if runtime is not None:
+            from tasks.contained_tool import runtime_record
+            if runtime_record(module) != runtime:
+                _refuse()
         raw = _raw(scan)
         if raw["_tool_http_used"] >= GLOBAL_HTTP_BUDGET:
             _refuse()
@@ -138,6 +147,8 @@ def enqueue(db, scan_id, domain, module) -> str:
         request_id = str(uuid.uuid4())
         raw["_tool_leases"][module] = {"id": request_id, "state": "pending", "deadline": 0,
                                       "used": 0, "owner_id": str(scan.user_id), "history": history}
+        if runtime is not None:
+            raw["_tool_leases"][module]["runtime"] = runtime
         scan.raw_findings = raw
         db.commit()
         return request_id
@@ -166,7 +177,8 @@ def pending(db) -> list:
                 except PermissionError:
                     continue
                 result.append({"scan_id": str(scan.id), "domain": scan.domain,
-                               "module": module, "request_id": request_id})
+                               "module": module, "request_id": request_id,
+                               **({"runtime": lease["runtime"]} if lease.get("runtime") is not None else {})})
                 if len(result) == 20:
                     db.commit()
                     return result
@@ -190,12 +202,13 @@ def claim(db, scan_id, module, request_id, token) -> dict:
         if lease.get("state") != "pending" or remaining <= 0:
             _refuse()
         deadline = time.time() + POLICY[module]["seconds"]
-        lease.update(state="running", deadline=deadline,
+        lease.update(state="running", deadline=deadline, granted_budget=remaining,
                      token_hash=hashlib.sha256(token.encode("ascii")).hexdigest())
         scan.raw_findings = raw
         db.commit()
         return {"scan_id": str(scan.id), "domain": scan.domain, "module": module,
-                "request_id": request_id, "deadline": deadline, "budget": remaining}
+                "request_id": request_id, "deadline": deadline, "budget": remaining,
+                **({"runtime": lease["runtime"]} if lease.get("runtime") is not None else {})}
     except Exception:
         db.rollback()
         raise
@@ -216,7 +229,7 @@ def permit(db, scan_id, module, request_id, token, consume: bool) -> dict:
                 or not secrets.compare_digest(expected, supplied)):
             _refuse()
         remaining = _remaining(raw, lease, module)
-        if remaining <= 0:
+        if consume and remaining <= 0:
             _refuse()
         if consume:
             lease["used"] += 1
@@ -271,6 +284,8 @@ def finish(db, scan_id, module, request_id, result: dict) -> bool:
                         "findings": [], "error": "Contained tool result refused"}
         elif envelope["status"] not in {"success", "partial"}:
             envelope["findings"] = []
+        if lease.get("runtime") is not None:
+            envelope.update(request_count=lease["used"], request_budget=lease["granted_budget"])
         lease.update(state="done", finished_at=time.time(), result=envelope)
         lease.pop("token_hash", None)
         scan.raw_findings = raw
@@ -279,6 +294,44 @@ def finish(db, scan_id, module, request_id, result: dict) -> bool:
     except PermissionError:
         db.rollback()
         return False
+    except Exception:
+        db.rollback()
+        raise
+
+
+def read_result(db, scan_id, module, request_id):
+    """Release only a same-job result under current original authorization."""
+    try:
+        scan = _locked(db, scan_id)
+        raw = _raw(scan)
+        lease = _lease(raw, module, request_id)
+        _authorize(db, scan, module, lease=lease)
+        result = None
+        if lease.get("state") == "done":
+            result = _result(lease.get("result"), module, scan.domain)
+            if result is None:
+                _refuse()
+            if result["status"] not in {"success", "partial"}:
+                result["findings"] = []
+        db.commit()
+        return result
+    except Exception:
+        db.rollback()
+        raise
+
+
+def abandon(db, scan_id, module, request_id):
+    """Close a timed-out worker request so it cannot be claimed later."""
+    try:
+        scan = _locked(db, scan_id)
+        raw = _raw(scan)
+        lease = _lease(raw, module, request_id)
+        if lease.get("state") in ("pending", "running"):
+            lease.update(state="done", finished_at=time.time(), result={"module": module,
+                "status": "timeout", "findings": [], "error": "Worker handoff deadline exceeded"})
+            lease.pop("token_hash", None)
+            scan.raw_findings = raw
+        db.commit()
     except Exception:
         db.rollback()
         raise

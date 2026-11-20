@@ -6,6 +6,7 @@ import json
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -27,6 +28,18 @@ class Store:
         )
         self.owner = SimpleNamespace(id=self.scan.user_id, email_verified=True,
                                      email="operator@fixture.invalid")
+        now = datetime.now(timezone.utc)
+        from tasks.base_task import SCAN_MODULE_IDS
+        self.application = SimpleNamespace(id=uuid.uuid4(), owner_id=self.owner.id,
+                                           domain=self.scan.domain)
+        self.approval = SimpleNamespace(id=uuid.uuid4(), application_id=self.application.id,
+            owner_id=self.owner.id, starts_at=now-timedelta(minutes=1),
+            expires_at=now+timedelta(hours=1), revoked_at=None, modules=list(SCAN_MODULE_IDS),
+            evidence_sha256="a"*64, operator_attested=True)
+        self.claim = SimpleNamespace(id=uuid.uuid4(), user_id=self.owner.id,
+            domain=self.scan.domain, status="verified", expires_at=now+timedelta(hours=1))
+        self.scan.approval_id = self.approval.id
+        self.scan.domain_verification_id = self.claim.id
         self.lock_count = 0
         self.scans = [self.scan]
 
@@ -70,8 +83,12 @@ class DB:
     def query(self, _model):
         return Query(self)
 
-    def get(self, _model, owner_id):
-        return self.store.owner if owner_id == self.store.owner.id else None
+    def get(self, model, record_id, **kwargs):
+        from models import Application, AssessmentApproval, DomainVerification, User
+        records = {User: self.store.owner, Application: self.store.application,
+                   AssessmentApproval: self.store.approval, DomainVerification: self.store.claim}
+        row = records.get(model)
+        return row if row is not None and record_id == row.id else None
 
     def commit(self):
         self.commits += 1

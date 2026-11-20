@@ -311,7 +311,8 @@ h3 {
   border-left: 3px solid var(--info);
   border-radius: 3px;
   margin-bottom: 14px;
-  page-break-inside: avoid;
+  break-inside: auto;
+  page-break-inside: auto;
 }
 .finding-card.sev-critical { border-left-color: var(--crit); }
 .finding-card.sev-high     { border-left-color: var(--high); }
@@ -358,9 +359,10 @@ h3 {
   padding: 9px 11px;
   border-radius: 2px;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   word-break: break-all;
-  max-height: 120px;
-  overflow: hidden;
+
+  overflow: visible;
   margin-bottom: 10px;
 }
 .remediation-block {
@@ -427,14 +429,15 @@ h3 {
   font-size: 7.5pt;
   line-height: 1.5;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   word-break: break-all;
   background: #020203;
   color: #9fe9f2;
   border: 1px solid var(--line-dim);
   padding: 10px 12px;
   border-radius: 2px;
-  max-height: 200px;
-  overflow: hidden;
+
+  overflow: visible;
 }
 
 /* Data tables (appendix) - borderless with thin separators */
@@ -508,9 +511,9 @@ h3 {
 
   {# Risk score - color computed in template per spec requirement #}
   {% if risk_score >= 70 %}
-    {% set risk_color = '#ff2d4a' %}{% set risk_label = 'Critical Risk' %}
+    {% set risk_color = '#ff2d4a' %}{% set risk_label = 'High Risk' %}
   {% elif risk_score >= 40 %}
-    {% set risk_color = '#f5a623' %}{% set risk_label = 'Elevated Risk' %}
+    {% set risk_color = '#f5a623' %}{% set risk_label = 'Moderate Risk' %}
   {% else %}
     {% set risk_color = '#26e0f5' %}{% set risk_label = 'Low Risk' %}
   {% endif %}
@@ -647,14 +650,14 @@ h3 {
 {% for finding in findings_by_tier.unverified %}{{ finding_card(finding) }}{% endfor %}
 {% endif %}
 {% else %}
-<p class="no-findings">No vulnerabilities found. The target appears to be well-configured.</p>
+<p class="no-findings">No findings were recorded within the completed checks. This does not establish target safety; review the execution coverage and unassessed checks.</p>
 {% endif %}
 
 {# ═══ GROUPED FINDINGS APPENDIX ════════════════════════════════ #}
 {% if grouped_findings %}
 <h2 class="section">Grouped Findings</h2>
 <p class="muted" style="font-size:8.5pt;">
-  The findings below represent more than 5 paths that returned an identical HTTP response
+  The findings below represent more than 5 paths that returned a similar HTTP status and approximate response length; response bodies were not compared
   and were collapsed into a single catalogue entry. Full path lists are provided for reference.
 </p>
 {% for finding in grouped_findings %}
@@ -727,7 +730,11 @@ h3 {
         {% elif m.status == 'partial' %}<span class="tag tag-partial" style="margin-left:0;">Partial</span>
         {% else %}<span class="tag tag-fail" style="margin-left:0;">{{ m.status | title }}</span>{% endif %}
         {% if m.request_count is defined and m.request_count is not none %}<br/><span class="faint" style="font-size:7pt;">Requests {{ m.request_count }} / {{ m.request_budget }}</span>{% endif %}
+        {% if m.assessed %}<br/><span class="faint">Assessed: {{ m.assessed | join(", ") }}</span>{% endif %}
+        {% if m.provenance %}<br/><span class="faint">Provenance: {{ m.provenance }}</span>{% endif %}
         {% if m.not_assessed %}<br/><span class="faint" style="font-size:7pt;">Not assessed: {{ m.not_assessed | join(", ") }}</span>{% endif %}
+        {% for tool, status in (m.tool_statuses or {}).items() %}<br/><span class="faint">{{ tool }}: {{ status }}</span>{% endfor %}
+        {% for tool, image in (m.tool_images or {}).items() %}<br/><span class="faint" style="font-size:7pt;overflow-wrap:anywhere;">{{ tool }} image: {{ image }}</span>{% endfor %}
         {% if m.error %}<br/><span class="faint" style="font-size:7pt;">{{ m.error }}</span>{% endif %}
       </td>
       <td class="mono">{{ m.finding_count }}</td>

@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { FormEvent, useState } from 'react'
 import { login, signup, verifyOtp, resendOtp } from '@/lib/api'
+import { safeNextPath } from '@/lib/format'
 
 export function OperatorLogin({ register = false }: { register?: boolean }) {
   const router = useRouter()
@@ -29,7 +30,7 @@ export function OperatorLogin({ register = false }: { register?: boolean }) {
         setVerify(true)
         return
       }
-      router.replace('/scans')
+      router.replace(safeNextPath(new URLSearchParams(window.location.search).get('next')))
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : 'Authentication failed')
     } finally {

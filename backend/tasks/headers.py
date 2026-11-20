@@ -53,7 +53,7 @@ def _parse_raw_cookies(resp) -> List[Tuple[str, set]]:
             continue
         name = parts[0].split('=', 1)[0].strip()
         # Collect directive names (lowercased, no values needed for flag checks)
-        flags = {p.lower().split('=', 1)[0].strip() for p in parts[1:] if p.strip()}
+        flags = {p.lower().strip() if p.lower().startswith('samesite=') else p.lower().split('=', 1)[0].strip() for p in parts[1:] if p.strip()}
         cookies.append((name, flags))
     return cookies
 

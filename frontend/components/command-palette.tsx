@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useRef, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowRight, CornerDownLeft, FilePlus2, LayoutList, Radar, Search } from 'lucide-react'
 import { cn } from '@/lib/format'
+import { useModalFocus } from '@/lib/modal-focus'
 import { OnusMark } from './ui'
 
 interface Action {
@@ -37,7 +38,10 @@ const IDLIKE = /^[0-9a-fA-F-]{8,}$/
 
 export function CommandPalette() {
   const router = useRouter()
+  const dialog = useRef<HTMLDivElement>(null)
+  const close = useCallback(() => setOpen(false), [])
   const [open, setOpen] = useState(false)
+  useModalFocus(dialog, open, close)
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
 
@@ -91,6 +95,8 @@ export function CommandPalette() {
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[14vh]"
+      ref={dialog}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
@@ -103,9 +109,9 @@ export function CommandPalette() {
         <div className="flex items-center gap-3 border-b border-line px-4">
           <Search className="h-4 w-4 text-ink-faint" strokeWidth={1.6} />
           <input
-            autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search commands or scan ID"
             role="combobox"
             aria-expanded="true"
             aria-controls="cmdk-list"

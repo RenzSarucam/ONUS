@@ -58,8 +58,9 @@ export function splitRemediation(remediation: unknown): string[] {
   }
   if (typeof remediation === 'string') {
     const steps = remediation
+      .replace(/\\n/g, '\n')
       .split('\n')
-      .map((s) => s.trim())
+      .map((s) => s.trim().replace(/^(?:\d+[.)]|[-*])\s+/, ''))
       .filter(Boolean)
     if (steps.length) return steps
   }
@@ -88,4 +89,9 @@ export function formatElapsed(ms: number): string {
   const s = total % 60
   const pad = (n: number) => String(n).padStart(2, '0')
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`
+}
+
+export function safeNextPath(raw: string | null | undefined): string {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || /[\\\u0000-\u001f]/.test(raw)) return '/scans'
+  return raw
 }

@@ -141,7 +141,11 @@ def generate_pdf(scan, analysis: dict, store_in_db: bool = True) -> bytes:
         'total_informational': analysis.get('total_informational', 0),
         'scan_metadata':      analysis.get('scan_metadata', {}),
         'module_execution':   analysis.get('module_execution', []),
-        'incomplete_modules_warning': analysis.get('incomplete_modules_warning'),
+        'incomplete_modules_warning': analysis.get('incomplete_modules_warning') or (
+            'Execution coverage is unavailable; assessment completeness cannot be established.'
+            if not analysis.get('module_execution') else
+            'Some checks were not assessed. Review module execution coverage before interpreting scores.'
+            if any(m.get('status') != 'success' or m.get('not_assessed') for m in analysis['module_execution']) else None),
     }
 
     html = template.render(**context)

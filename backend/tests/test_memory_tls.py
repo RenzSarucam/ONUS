@@ -61,6 +61,14 @@ class MemoryTLSTests(unittest.TestCase):
         self.assertEqual(result["observation"]["tls"]["protocol"], session.version())
         self.assertEqual(result["module_results"][0]["findings"], [])
 
+    def test_full_only_approval_accepts_full_session_analysis(self):
+        registry = self.registry.with_name("full-only.json")
+        registry.write_text(json.dumps({"targets": [{"host": "fixture.example", "modes": ["full"]}]}))
+        result = analyze_tls_session(self.handshake(), "fixture.example", registry, mode="full")
+        self.assertEqual(result["certificate_sha256"], self.der_hash)
+        with self.assertRaises(PermissionError):
+            analyze_tls_session(self.handshake(), "fixture.example", registry)
+
     def test_untrusted_peer_rejected(self):
         with self.assertRaises(ssl.SSLCertVerificationError):
             self.handshake(context=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))

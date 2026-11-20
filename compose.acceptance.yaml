@@ -73,6 +73,7 @@ services:
     pids_limit: 64
   migrate:
     <<: *app
+    healthcheck: {disable: true}
     working_dir: /app
     command: [python, -m, alembic, upgrade, head]
     networks: [database]
@@ -82,6 +83,11 @@ services:
     <<: *app
     command: [python, -m, uvicorn, main:app, --host, 0.0.0.0, --port, "8000"]
     networks: [dashboard, database, broker, mail]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/ready', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
@@ -89,6 +95,11 @@ services:
     <<: *app
     command: [celery, -A, tasks.celery_app, worker, --concurrency=1, --prefetch-multiplier=1]
     networks: [broker, database, lab]
+    healthcheck:
+      test: [CMD-SHELL, 'celery -A tasks.celery_app inspect ping -d "celery@$$HOSTNAME" --timeout=3 | grep -q pong']
+      interval: 30s
+      timeout: 5s
+      retries: 3
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
@@ -100,6 +111,7 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     command: [python, /ingress.py]
+    healthcheck: {disable: true}
     configs:
       - source: ingress
         target: /ingress.py
@@ -113,6 +125,10 @@ services:
     image: ${ONUS_ACCEPTANCE_FRONT_IMAGE:?select locally built candidate frontend}
     pull_policy: never
     user: "1000:1000"
+    read_only: true
+    tmpfs: ["/tmp:size=64m,mode=1777", "/app/.next/cache:size=64m,uid=1000,gid=1000,mode=0700"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     networks: [dashboard]
     mem_limit: 512m
     cpus: 1

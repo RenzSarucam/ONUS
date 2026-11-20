@@ -22,18 +22,11 @@ import { OnusMark } from './ui'
 import { cn } from '@/lib/format'
 
 const NAV = [
+  { href: '/applications', label: 'Applications', icon: LayoutList, match: (p: string) => p.startsWith('/applications') },
   // The form moved to /scan/new when '/' became the marketing landing. The
   // match arm was equally stale: '/' renders chrome-free, so a rail item that
   // only highlighted on '/' could never show as active at all.
   { href: '/scan/new', label: 'New Scan', icon: FilePlus2, match: (p: string) => p === '/scan/new' },
-  // "Scan Status" is a placeholder destination - it resolves to a real status
-  // page for a scan literally named `demo` (preserving the existing quirk).
-  {
-    href: '/scan/demo/status',
-    label: 'Scan Status',
-    icon: Activity,
-    match: (p: string) => p.startsWith('/scan/'),
-  },
   { href: '/scans', label: 'Scans', icon: LayoutList, match: (p: string) => p.startsWith('/scans') },
 ]
 
@@ -83,7 +76,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex min-h-screen">
         <nav
           aria-label="Primary"
-          className="group onus-rail-in fixed inset-y-0 left-0 z-30 flex w-[64px] flex-col border-r border-line bg-panel/70 backdrop-blur-sm transition-[width] duration-200 hover:w-[208px]"
+          className="group onus-rail-in fixed inset-y-0 left-0 z-30 flex w-[64px] flex-col border-r border-line bg-panel/70 backdrop-blur-sm transition-[width] duration-200 hover:w-[208px] focus-within:w-[208px]"
         >
           <Link
             href="/"
@@ -92,18 +85,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <span className="relative shrink-0">
               <OnusMark className="onus-breathe h-[26px] w-[26px] text-accent" />
-              {/* Systems-operational pip - the platform is alive and listening
-                  before any scan runs. Reuses the "actively running" pulse, but
-                  slow and calm, not urgent. */}
-              <span className="absolute -bottom-0.5 -right-0.5 flex h-[7px] w-[7px]" title="Systems operational">
-                <span
-                  className="absolute inline-flex h-full w-full rounded-full bg-accent opacity-50"
-                  style={{ animation: 'onus-pulse-ring 3s ease-out infinite' }}
-                />
-                <span className="relative inline-flex h-[7px] w-[7px] rounded-full bg-accent ring-2 ring-panel" />
-              </span>
+
             </span>
-            <span className="signage whitespace-nowrap text-[13px] font-bold text-ink text-glow-cyan opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+            <span className="signage whitespace-nowrap text-[13px] font-bold text-ink text-glow-cyan opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
               ONUS
             </span>
           </Link>
@@ -116,8 +100,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <li key={item.href}>
                   <Link
                     href={item.href}
+                    aria-label={item.label}
                     className={cn(
-                      'flex items-center gap-3.5 overflow-hidden rounded-md px-[11px] py-2.5 transition-colors',
+                      'flex items-center gap-3.5 overflow-hidden rounded-md px-[11px] min-h-11 py-2.5 transition-colors',
                       active
                         ? 'bg-accent/12 text-accent'
                         : 'text-ink-dim hover:bg-white/[0.03] hover:text-ink',
@@ -125,7 +110,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     aria-current={active ? 'page' : undefined}
                   >
                     <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.7} />
-                    <span className="whitespace-nowrap text-[13px] font-medium opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+                    <span className="whitespace-nowrap text-[13px] font-medium opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
                       {item.label}
                     </span>
                   </Link>
@@ -139,7 +124,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <kbd className="flex h-[18px] shrink-0 items-center rounded-xs border border-line-strong px-1 font-mono text-[10px]">
                 ⌘K
               </kbd>
-              <span className="whitespace-nowrap text-[11px] opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+              <span className="whitespace-nowrap text-[11px] opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
                 Command palette
               </span>
             </div>
@@ -173,7 +158,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="mt-1 flex w-full items-center gap-3.5 overflow-hidden rounded-md px-[11px] py-2 text-ink-dim transition-colors hover:bg-white/[0.03] hover:text-accent"
             >
               <LogOut className="h-[18px] w-[18px] shrink-0" strokeWidth={1.7} />
-              <span className="whitespace-nowrap text-[13px] font-medium opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+              <span className="whitespace-nowrap text-[13px] font-medium opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
                 Sign out
               </span>
             </button>

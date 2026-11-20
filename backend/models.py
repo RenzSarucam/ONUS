@@ -82,6 +82,8 @@ class Scan(Base):
     scan_type = Column(String(8), nullable=False, default='full')
     # Owner in hosted (REQUIRE_AUTH) mode; NULL for local/self-hosted scans.
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True, index=True)
+    approval_id = Column(UUID(as_uuid=True), ForeignKey("assessment_approvals.id"), nullable=True, index=True)
+    domain_verification_id = Column(UUID(as_uuid=True), ForeignKey("domain_verifications.id"), nullable=True)
     started_at = Column(DateTime, nullable=True)
     completed_at = Column(DateTime, nullable=True)
     # Set the moment a scan is handed to Celery (immediately at acceptance, or
@@ -155,3 +157,30 @@ class EvidenceSupplement(Base):
     scan_id = Column(UUID(as_uuid=True), ForeignKey("scans.id", ondelete="CASCADE"), primary_key=True)
     manifest = Column(JSONB, nullable=False)
     pdf_data = Column(LargeBinary, nullable=False)
+
+
+class Application(Base):
+    __tablename__ = "applications"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    owner_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, index=True)
+    name = Column(String(160), nullable=False)
+    domain = Column(String(255), nullable=False)
+    developer_contact = Column(String(255), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class AssessmentApproval(Base):
+    """An operator's attributable record of external developer authorization."""
+    __tablename__ = "assessment_approvals"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    application_id = Column(UUID(as_uuid=True), ForeignKey("applications.id"), nullable=False, index=True)
+    owner_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, index=True)
+    approved_by = Column(String(160), nullable=False)
+    evidence_reference = Column(String(512), nullable=False)
+    evidence_sha256 = Column(String(64), nullable=False)
+    operator_attested = Column(Boolean, nullable=False, default=False)
+    modules = Column(JSONB, nullable=False)
+    starts_at = Column(DateTime(timezone=True), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)

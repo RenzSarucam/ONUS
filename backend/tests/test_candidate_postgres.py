@@ -8,12 +8,67 @@ from sqlalchemy.engine import make_url
 
 from config import settings
 from database import SessionLocal
-from models import Report, Scan, ScanStatus, User
+from models import Application, AssessmentApproval, DomainVerification, Report, Scan, ScanStatus, User
 from routers.scan import create_scan
 from routers.scan import submit_scan_decision
 from schemas import ScanDecisionRequest, ScanRequest
 from tasks.base_task import build_module_result, update_module_status
 from tasks.scan_orchestrator import _finalize
+
+
+def _approved_scope(db, owner, domain):
+    """Persist attributable authorization rather than replacing scope checks."""
+    from datetime import datetime, timedelta, timezone
+    from tasks.base_task import SCAN_MODULE_IDS
+    now = datetime.now(timezone.utc)
+    application = Application(owner_id=owner.id, name="Native integration fixture", domain=domain,
+                              developer_contact="developer@fixture.invalid")
+    db.add(application)
+    db.flush()
+    approval = AssessmentApproval(application_id=application.id, owner_id=owner.id,
+        approved_by="Fixture developer", evidence_reference="fixture://signed-approval",
+        evidence_sha256="a" * 64, operator_attested=True, modules=list(SCAN_MODULE_IDS),
+        starts_at=now - timedelta(minutes=1), expires_at=now + timedelta(hours=1))
+    claim = DomainVerification(user_id=owner.id, domain=domain, method="http_file", token=uuid4().hex,
+        status="verified", verified_at=now, expires_at=now + timedelta(hours=1))
+    db.add_all([approval, claim])
+    db.flush()
+    return approval, claim
+
+
+@pytest.mark.skipif(os.environ.get("ONUS_DISPOSABLE_DB_TEST") != "1", reason="requires disposable PostgreSQL")
+def test_native_original_approval_and_claim_are_revalidated(approved_test_targets, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from tasks.dispatch import require_scan_scope
+    assert (make_url(settings.DATABASE_URL).host, make_url(settings.DATABASE_URL).database) == ("127.0.0.1", "review")
+    monkeypatch.setattr(settings, "REQUIRE_AUTH", True)
+    with SessionLocal() as db:
+        owner = User(email=f"{uuid4()}@fixture.invalid", email_verified=True)
+        db.add(owner)
+        db.flush()
+        monkeypatch.setattr(settings, "OPERATOR_EMAILS", owner.email)
+        approval, claim = _approved_scope(db, owner, "example.com")
+        scan = Scan(user_id=owner.id, domain="example.com", scan_type="full", authorized=True,
+                    credentialed=False, approval_id=approval.id, domain_verification_id=claim.id,
+                    status=ScanStatus.running)
+        db.add(scan)
+        db.commit()
+        require_scan_scope(db, scan, scan.domain, None)
+        # A new verification must never replace the claim accepted with this scan.
+        claim.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        _approved_scope(db, owner, scan.domain)
+        db.commit()
+        with pytest.raises(PermissionError, match="Original domain verification"):
+            require_scan_scope(db, scan, scan.domain, None)
+        claim.expires_at = datetime.now(timezone.utc) + timedelta(hours=1)
+        db.commit()
+        require_scan_scope(db, scan, scan.domain, None)
+        # A worker session must observe a revocation committed by another session.
+        with SessionLocal() as revoker:
+            revoker.get(AssessmentApproval, approval.id).revoked_at = datetime.now(timezone.utc)
+            revoker.commit()
+        with pytest.raises(PermissionError, match="Valid assessment approval"):
+            require_scan_scope(db, scan, scan.domain, None)
 
 
 @pytest.mark.skipif(os.environ.get("ONUS_DISPOSABLE_DB_TEST") != "1", reason="requires disposable PostgreSQL")
@@ -26,7 +81,9 @@ def test_owner_dedup_and_report_transaction(approved_test_targets, monkeypatch):
         owners = [User(email=f"{uuid4()}@fixture.invalid", email_verified=True) for _ in range(2)]
         db.add_all(owners)
         db.commit()
-        req = ScanRequest(domain="example.com", authorized=True, mode="quick")
+        monkeypatch.setattr(settings, "OPERATOR_EMAILS", owners[0].email)
+        approval, _ = _approved_scope(db, owners[0], "example.com")
+        req = ScanRequest(domain="example.com", authorized=True, mode="quick", approval_id=approval.id)
         for owner, mode, credentialed in [(owners[1], "quick", False), (owners[0], "full", False),
                                          (owners[0], "quick", True), (owners[0], "quick", None)]:
             db.add(Scan(user_id=owner.id, domain=req.domain, scan_type=mode, authorized=True,
@@ -312,8 +369,9 @@ def test_shared_technology_native_persistence(approved_test_targets, monkeypatch
         db.add(user)
         db.flush()
         monkeypatch.setattr(settings, "OPERATOR_EMAILS", user.email)
+        approval, _ = _approved_scope(db, user, "juiceshop.test")
         scan = Scan(domain="juiceshop.test", scan_type="quick", user_id=user.id, authorized=True,
-                    credentialed=False, status=ScanStatus.running,
+                    approval_id=approval.id, credentialed=False, status=ScanStatus.running,
                     module_statuses={"headers":"running","tech_fingerprint":"queued","ssl_tls":"skipped"})
         db.add(scan)
         db.commit()

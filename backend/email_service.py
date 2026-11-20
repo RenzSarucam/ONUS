@@ -12,6 +12,7 @@ change, never a code change.
 """
 import logging
 import smtplib
+import ssl
 from email.message import EmailMessage
 
 from config import settings
@@ -57,7 +58,7 @@ def _send_smtp(to: str, code: str) -> None:
     try:
         with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15) as s:
             if settings.SMTP_STARTTLS:
-                s.starttls()
+                s.starttls(context=ssl.create_default_context())
             if settings.SMTP_USER:
                 s.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
             s.send_message(msg)

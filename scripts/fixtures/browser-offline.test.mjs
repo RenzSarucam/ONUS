@@ -30,7 +30,8 @@ before(async () => {
     }}]
   })
   bundle = output.outputFiles[0].text
-  browser = await chromium.launch({channel:'msedge',headless:true})
+  const channel = process.env.ONUS_BROWSER_CHANNEL ?? (process.platform === 'win32' ? 'msedge' : '')
+  browser = await chromium.launch({...(channel ? {channel} : {}),headless:true})
 })
 after(async () => { await browser?.close() })
 

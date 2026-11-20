@@ -107,6 +107,7 @@ def normalize_domain(v: str) -> str:
 
 class ScanRequest(BaseModel):
     domain: str
+    approval_id: Optional[UUID] = None
     # NOTE: authorization is enforced in routers/scan.py so an unauthorized
     # request returns HTTP 403 (per Section 4.1) rather than a 422 schema error.
     authorized: bool
@@ -310,6 +311,13 @@ class ScanModulesResponse(BaseModel):
 
 
 class FindingSchema(BaseModel):
+    type: Optional[str] = None
+    target: Optional[str] = None
+    tool: Optional[str] = None
+    finding_id: Optional[str] = None
+    found_by: List[str] = Field(default_factory=list)
+    details: dict = Field(default_factory=dict)
+    provenance: Optional[dict] = None
     title: str
     severity: str
     cvss_score: float
@@ -347,6 +355,9 @@ class FindingSchema(BaseModel):
 
 
 class FindingsResponse(BaseModel):
+    module_execution: List[dict] = Field(default_factory=list)
+    scan_metadata: dict = Field(default_factory=dict)
+    incomplete_modules_warning: Optional[str] = None
     ai_unavailable: Optional[bool] = None
     executive_summary: str
     risk_score: int

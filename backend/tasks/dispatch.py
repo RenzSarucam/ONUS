@@ -48,9 +48,6 @@ def require_scan_scope(db, scan, domain, auth):
         raise PermissionError("Credentialed execution unavailable")
     if not can_start_scan(domain, mode, authenticated):
         raise PermissionError("Target outside approved scope")
-    if settings.REQUIRE_DOMAIN_VERIFICATION and mode == 'full':
-        # No durable claim identifier on Scan to revalidate after queueing.
-        raise PermissionError("Cannot revalidate the original target claim")
     if domain == 'juiceshop.test' and (
         os.environ.get('ONUS_LOCAL_LAB_JUICESHOP') != '1' or
         (mode != 'quick' and not (mode == 'full' and os.environ.get('ONUS_LAB_FULL') == '1'))
@@ -66,12 +63,14 @@ def require_scan_scope(db, scan, domain, auth):
         raise PermissionError("IP literal targets are unavailable")
     if settings.REQUIRE_AUTH:
         from routers.verify import user_owns_domain
-        owner = db.get(User, scan.user_id) if scan.user_id else None
+        owner = db.get(User, scan.user_id, populate_existing=True) if scan.user_id else None
         from security import operator_allowed
         if not owner or not owner.email_verified or not operator_allowed(owner.email):
             raise PermissionError("Verified owner required")
-        if mode == 'full' and not user_owns_domain(db, owner.id, domain):
-            raise PermissionError("Target ownership required")
+        from engagements import require_scan_approval, require_original_claim
+        require_scan_approval(db, scan)
+        if mode == 'full':
+            require_original_claim(db, scan)
 
 
 class ExecutionUnavailable(PermissionError):
@@ -94,8 +93,11 @@ def _authorized_mode(scan_id, domain, module, auth):
             from tasks.bounded_web import enabled
             if not enabled(domain, scan.scan_type):
                 raise ExecutionUnavailable("Bounded Full lab scope required")
-        if module == "ssl_tls" and (domain != "tls-fixture.test" or scan.scan_type != "quick"):
-            raise ExecutionUnavailable("TLS collector restricted to approved HTTPS fixture")
+        if module == "ssl_tls":
+            fixture = domain == "tls-fixture.test" and scan.scan_type == "quick" and os.environ.get("ONUS_TLS_FIXTURE") == "1"
+            approved_public = domain != "tls-fixture.test" and os.environ.get("ONUS_APPROVED_TLS") == "1"
+            if not (fixture or approved_public):
+                raise ExecutionUnavailable("Verified TLS collector is not enabled for this profile")
         if module == "tech_fingerprint":
             from tasks.shared_technology import enabled
             if not enabled(domain, scan.scan_type):
@@ -133,6 +135,9 @@ def dispatch_scan(module: str, scan_id: str, domain: str, quick: bool = False) -
             destination(domain)
         else:
             assert_public_host(domain)
+        if module in ("nuclei", "enumeration", "webscan"):
+            from tasks.contained_tool import collect
+            return collect(module, scan_id, domain)
         with scan_transport_scope(domain, mode, lambda: _authorized_mode(scan_id, domain, module, auth) == mode):
             return _pure_fn(module)(scan_id, domain, auth)
     except ExecutionUnavailable as exc:

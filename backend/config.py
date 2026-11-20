@@ -15,12 +15,8 @@ class Settings(BaseSettings):
     OLLAMA_URL: str = "http://localhost:11434"
     SECRET_KEY: str = "change-me-in-production"
     ALLOWED_HOSTS: str = "localhost,127.0.0.1"
-    # Deployment posture. 'development' (default) is the self-hosted, localhost,
-    # single-operator path — weak/default secrets only warn, so a fresh clone
-    # `docker compose up` still boots. 'production' (or any REQUIRE_AUTH /
-    # SESSION_COOKIE_SECURE hosted signal) makes validate_startup_security()
-    # REFUSE to boot on a default SECRET_KEY or the shipped Postgres password —
-    # a documented warning turned into an enforced guarantee. See main.py.
+    # Every supported deployment requires verified operators and strong secrets.
+    # Explicit production or secure-cookie signals also select exposed posture.
     ONUS_ENV: str = "development"
     # Remote ZAP daemon (Docker sidecar). Empty = run a local ZAP process
     # instead (native dev workflow) — see tasks/webscan.py.
@@ -57,16 +53,11 @@ class Settings(BaseSettings):
     # for ordinary overflow. Purely additive: flag off => byte-identical to
     # the pre-queue code path, dispatched_at stays NULL and is never read.
     HOSTED_QUEUE_ENABLED: bool = False
-    # Where the 8 scanner modules actually execute (tasks/dispatch.py):
-    #   'local'  - in-process subprocess tools (local Docker dev; needs the
-    #              'full' Dockerfile target with all scanner binaries installed).
-    #   'modal'  - dispatched to per-module Modal functions (production); the
-    #              orchestrator backend image then needs none of the scanner
-    #              binaries (slim 'backend' target; the DigitalOcean x86_64
-    #              droplet only orchestrates, it never runs a scanner tool).
+    # Supported execution backend: guarded local Python collectors and a
+    # separate accepted network-none tool broker. No subprocess scanner runs
+    # inside the Celery worker. Other/legacy backend values fail closed.
     SCANNER_BACKEND: str = "local"
-    # Deployed Modal app name that tasks/dispatch.py looks scanner functions up
-    # in (modal.Function.from_name). Only used when SCANNER_BACKEND='modal'.
+    # Legacy configuration retained for compatibility; no Modal adapter enabled.
     MODAL_APP_NAME: str = "onus-scanners"
     # Bearer token for the Modal-hosted Ollama endpoint (analysis/ollama_client.py
     # sends it as Authorization only when non-empty). Empty for a local/native
@@ -212,9 +203,8 @@ def _db_password_is_weak() -> bool:
 def is_production() -> bool:
     """A production/exposed posture — the only mode where weak secrets are fatal.
 
-    Any one signal is enough: an explicit ONUS_ENV, hosted auth being on, or a
-    cross-site Secure cookie (which only makes sense behind TLS). Self-hosted
-    localhost defaults hit none of these, so `docker compose up` still boots.
+    Any one signal is enough: an explicit ONUS_ENV, required authentication,
+    or Secure cookies. Supported startup always requires authentication.
     """
     return (
         settings.ONUS_ENV.strip().lower() in {"production", "prod"}

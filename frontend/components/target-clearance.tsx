@@ -6,7 +6,8 @@
  * or HTTP file), then hands control back so the pending scan can auto-retry.
  * This is target authorization, NOT identity onboarding — deliberately concise.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
+import { useModalFocus } from '@/lib/modal-focus'
 import {
   ApiError,
   checkDomainChallenge,
@@ -43,6 +44,8 @@ export function TargetClearance(props: ClearanceProps) {
 }
 
 function ClearanceForm({ target, onVerified, onClose }: ClearanceProps) {
+  const dialog = useRef<HTMLDivElement>(null)
+  useModalFocus(dialog, true, onClose)
   const [method, setMethod] = useState<'meta_tag' | 'http_file'>('meta_tag')
   const [challenge, setChallenge] = useState<DomainChallenge | null>(null)
   const [error, setError] = useState('')
@@ -99,6 +102,11 @@ function ClearanceForm({ target, onVerified, onClose }: ClearanceProps) {
       onClick={onClose}
     >
       <div
+        ref={dialog}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Verify target ownership"
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-[440px] rounded-[10px] px-7 py-7 backdrop-blur-xl"
         style={{ background: 'rgba(3,3,7,0.85)', border: '1px solid rgba(0,240,255,0.12)' }}
@@ -117,18 +125,18 @@ function ClearanceForm({ target, onVerified, onClose }: ClearanceProps) {
             <p className="mt-2 font-mono text-[12px]" style={{ color: '#00F0FF' }}>
               OWNERSHIP VERIFIED
             </p>
-            <p className="mt-1 font-mono text-[11px] text-white/40">Resuming your scan…</p>
+            <p className="mt-1 font-mono text-[11px] text-white/75">Resuming your scan…</p>
           </div>
         ) : (
           <>
             <h2 className="font-display text-[14px] font-600 uppercase tracking-[0.16em] text-white">
               Verify target ownership
             </h2>
-            <p className="mt-2 text-[13px] leading-relaxed text-white/45">
+            <p className="mt-2 text-[13px] leading-relaxed text-white/75">
               Confirm control of this target to continue.
             </p>
             <div className="mt-4 mb-4">
-              <span className="font-mono text-[11px] uppercase tracking-wider text-white/40">Target</span>
+              <span className="font-mono text-[11px] uppercase tracking-wider text-white/75">Target</span>
               <div className="mt-1 font-mono text-[15px]" style={{ color: '#00F0FF' }}>{target}</div>
             </div>
 
@@ -165,7 +173,7 @@ function ClearanceForm({ target, onVerified, onClose }: ClearanceProps) {
             <button
               type="button"
               onClick={onClose}
-              className="mt-3 w-full text-center font-mono text-[11px] text-white/35 transition-colors hover:text-white/60"
+              className="mt-3 w-full text-center font-mono text-[11px] text-white/75 transition-colors hover:text-white/60"
             >
               Cancel
             </button>
@@ -192,7 +200,7 @@ function Challenge({
   if (method === 'meta_tag') {
     return (
       <div className="mb-3">
-        <p className="mb-2 font-mono text-[11px] uppercase tracking-wider text-white/40">
+        <p className="mb-2 font-mono text-[11px] uppercase tracking-wider text-white/75">
           Add inside your homepage &lt;head&gt;, publish, then verify
         </p>
         <div className="flex items-start gap-2 rounded-[5px] p-3 font-mono text-[11px] leading-relaxed" style={box}>
@@ -204,12 +212,12 @@ function Challenge({
   }
   return (
     <div className="mb-3">
-      <p className="mb-2 font-mono text-[11px] uppercase tracking-wider text-white/40">
+      <p className="mb-2 font-mono text-[11px] uppercase tracking-wider text-white/75">
         Host this file, then verify
       </p>
       <div className="rounded-[5px] p-3 font-mono text-[11px] leading-relaxed" style={box}>
         <div className="mb-2 flex items-start gap-2">
-          <code className="flex-1 break-all text-white/50">https://{target}{challenge.file_path}</code>
+          <code className="flex-1 break-all text-white/75">https://{target}{challenge.file_path}</code>
           <CopyButton value={`https://${target}${challenge.file_path}`} />
         </div>
         <div className="flex items-start gap-2 border-t border-white/5 pt-2">

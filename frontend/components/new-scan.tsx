@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
   Check,
@@ -13,6 +14,8 @@ import {
 } from 'lucide-react'
 import {
   ApiError,
+  getApplications,
+  type ApplicationRecord,
   getAuthProviders,
   getScanCapabilities,
   submitScan,
@@ -34,6 +37,15 @@ type LoginType = 'auto' | 'form' | 'json'
 
 export function NewScan() {
   const router = useRouter()
+  const [applications, setApplications] = useState<ApplicationRecord[]>([])
+  const [approvalId, setApprovalId] = useState('')
+  const [approvalError, setApprovalError] = useState('')
+  const [approvalsLoaded, setApprovalsLoaded] = useState(false)
+  async function loadApprovals() {
+    setApprovalError('')
+    try { setApplications(await getApplications()); setApprovalsLoaded(true) }
+    catch (e) { setApprovalError(e instanceof Error ? e.message : 'Unable to load approvals') }
+  }
   const [modules, setModules] = useState<ScanModuleInfo[]>([])
   const [domain, setDomain] = useState('')
   const [authorized, setAuthorized] = useState(false)
@@ -68,8 +80,9 @@ export function NewScan() {
     getAuthProviders()
       .then((p) => {
         setHosted(p.require_auth)
+        if (p.require_auth) void loadApprovals()
       })
-      .catch(() => setHosted(false))
+      .catch(() => { setHosted(null); setSubmitError('Authentication service unavailable. Reload to try again.') })
   }, [])
 
   const domainTouched = domain.trim().length > 0
@@ -79,7 +92,10 @@ export function NewScan() {
   const authEnabled = credentialsAvailable && !labTarget && authOpen
   const authComplete =
     loginUrl.trim() !== '' && username.trim() !== '' && password.trim() !== ''
-  const canSubmit = domainValid && authorized && !loading && (!authEnabled || authComplete)
+  const requiredModules = effectiveScanMode === 'quick' ? ['headers', 'ssl_tls', 'tech_fingerprint'] : modules.map(m => m.id)
+  const matchingApprovals = applications.filter(a => a.domain === normalizeTargetInput(domain)).flatMap(a => a.approvals.filter(p => !p.revoked_at && p.operator_attested && Date.parse(p.starts_at) <= Date.now() && Date.parse(p.expires_at) > Date.now() && requiredModules.length > 0 && requiredModules.every(m => p.modules.includes(m))).map(p => ({...p, applicationName: a.name})))
+  const selectedApprovalValid = hosted === false || matchingApprovals.some(a => a.id === approvalId)
+  const canSubmit = hosted !== null && selectedApprovalValid && domainValid && authorized && !loading && (!authEnabled || authComplete)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -105,6 +121,7 @@ export function NewScan() {
       const res = await submitScan({
         domain: normalizeTargetInput(domain),
         authorized: true,
+        ...(hosted && approvalId ? {approval_id: approvalId} : {}),
         mode: effectiveScanMode,
         ...(auth ? { auth } : {}),
       })
@@ -219,6 +236,16 @@ export function NewScan() {
               : 'Enter the exact host you are authorized to scan.'}
           </p>
 
+          {hosted && <section className="my-4 rounded border border-line p-3" aria-label="Developer authorization">
+            <label htmlFor="approval" className="block font-medium">Developer approval attestation</label>
+            <select id="approval" value={approvalId} onChange={e => setApprovalId(e.target.value)} className="mt-2 min-h-11 w-full rounded border bg-canvas p-2">
+              <option value="">Select a current approval for this target and mode</option>
+              {matchingApprovals.map(a => <option key={a.id} value={a.id}>{a.applicationName} - {a.approved_by} - expires {new Date(a.expires_at).toLocaleString()}</option>)}
+            </select>
+            {approvalError ? <p role="alert">{approvalError}</p> : !approvalsLoaded ? <p>Loading approvals...</p> : !matchingApprovals.length ? <p>No current approval covers this exact target and assessment mode.</p> : null}
+            <p className="mt-2 text-sm">An operator attestation records independently retained developer authorization. The server rechecks its scope, expiry and revocation before work.</p>
+            <div className="mt-2 flex flex-wrap gap-4"><Link href="/applications" className="underline">Manage applications and approvals</Link><button type="button" onClick={() => void loadApprovals()} className="underline">Refresh approvals</button></div>
+          </section>}
           {/* Both deployment types show a mode selector. The internal pilot is Quick-only.
               Backend separately rejects full scans against the internal pilot IP. */}
           {hosted !== null && (
@@ -324,7 +351,7 @@ export function NewScan() {
                 <Field label="Login URL" value={loginUrl} onChange={setLoginUrl} placeholder="https://example.com/login" mono />
                 <div className="grid grid-cols-2 gap-3">
                   <Field label="Username" value={username} onChange={setUsername} placeholder="user" />
-                  <Field label="Password" value={password} onChange={setPassword} placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢" type="password" />
+                  <Field label="Password" value={password} onChange={setPassword} placeholder="********" type="password" />
                 </div>
 
                 {/* Advanced overrides */}
@@ -377,14 +404,14 @@ export function NewScan() {
             className={cn(
               'signage mt-5 flex w-full items-center justify-center gap-2 rounded-[3px] px-4 py-3.5 text-[12px] font-bold',
               canSubmit
-                ? 'bg-accent text-[#03141a] glow-cyan hover:bg-accent-soft'
+                ? 'bg-accent text-white glow-cyan hover:bg-accent-soft'
                 : 'cursor-not-allowed border border-line bg-raised-2 text-ink-faint',
             )}
           >
             {loading ? (
               <>
                 <Spinner className="h-4 w-4" />
-                Initiating scanâ€¦
+                Initiating scan...
               </>
             ) : (
               <>
@@ -462,7 +489,7 @@ export function NewScan() {
             setLoading(true)
             try {
               // Backend re-checks ownership; the frontend belief isn't trusted.
-              const res = await submitScan({ domain: t, authorized: true, mode: 'full' })
+              const res = await submitScan({ domain: t, authorized: true, mode: 'full', ...(hosted && approvalId ? {approval_id: approvalId} : {}) })
               // The scan actually starts here (the first attempt threw before
               // starting); a full scan always follows the clearance flow.
               trackEvent('scan_started', { scan_mode: 'full' })

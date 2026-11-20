@@ -1,12 +1,27 @@
-name: Offline review
-on: workflow_dispatch
+name: Source quality
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  checks:
+  configuration:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: python scripts/test_compose_configs.py
+  backend-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Run isolated backend suite
@@ -16,3 +31,63 @@ jobs:
           export DATABASE_URL="postgresql://review:$(openssl rand -hex 32)@127.0.0.1/review"
           docker compose build offline-tests
           docker compose run --rm offline-tests
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      ONUS_UI_FIXTURE_DEPS: ${{ github.workspace }}/frontend/node_modules
+      ONUS_BROWSER_CHANNEL: chromium
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            scripts/fixtures/package-lock.json
+      - run: npm ci --no-fund --no-audit
+        working-directory: frontend
+      - run: npm ci --no-fund --no-audit
+        working-directory: scripts/fixtures
+      - name: Install pinned Playwright browser
+        run: node scripts/fixtures/node_modules/playwright-core/cli.js install --with-deps chromium
+      - run: node --test frontend/tests/*.test.mjs
+      - run: node --test scripts/fixtures/browser-offline.test.mjs
+      - run: npm run typecheck
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - name: Production and development dependency audits
+        run: |
+          npm audit --omit=dev --package-lock-only --ignore-scripts
+          npm audit --package-lock-only --ignore-scripts
+        working-directory: frontend
+  dependency-metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      - run: python scripts/audit_python_lock.py backend/requirements-runtime.lock backend/requirements-acceptance.lock
+  disposable-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build QA candidate and acquire pinned fixture service images
+        run: |
+          docker build --target qa -f backend/Dockerfile -t onus-offline-review:local .
+          docker pull postgres@sha256:81e77a4833487b8132fe4b00bedd39dc3f74b8641e387f19312a48f7de218c2e
+          docker pull redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+      - name: Disposable migration, queue, report and restore acceptance
+        run: python scripts/test_postgres.py --postgres-image postgres@sha256:81e77a4833487b8132fe4b00bedd39dc3f74b8641e387f19312a48f7de218c2e --redis-image redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe

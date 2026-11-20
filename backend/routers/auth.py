@@ -6,10 +6,14 @@ Flow: signup -> email OTP verify (establishes session) -> domain ownership
 (security.py). All error text is generic — no stack traces, no internals.
 """
 import logging
+import hmac
+import json
+import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 
 def _client_ip(request: Request) -> str:
@@ -46,17 +50,18 @@ def _samesite() -> str:
 
 def _set_session_cookie(response: Response, token: str) -> None:
     response.set_cookie(
-        key=settings.SESSION_COOKIE_NAME, value=token, httponly=True,
+        key=security.session_cookie_name(), value=token, httponly=True,
         secure=settings.SESSION_COOKIE_SECURE, samesite=_samesite(),
         max_age=settings.SESSION_TTL_HOURS * 3600, path="/",
-        domain=settings.SESSION_COOKIE_DOMAIN or None,
+        domain=None if settings.SESSION_COOKIE_SECURE else settings.SESSION_COOKIE_DOMAIN or None,
     )
 
 
 def _clear_session_cookie(response: Response) -> None:
     response.delete_cookie(
-        key=settings.SESSION_COOKIE_NAME, path="/",
-        domain=settings.SESSION_COOKIE_DOMAIN or None,
+        key=security.session_cookie_name(), path="/", secure=settings.SESSION_COOKIE_SECURE,
+        httponly=True, samesite=_samesite(),
+        domain=None if settings.SESSION_COOKIE_SECURE else settings.SESSION_COOKIE_DOMAIN or None,
     )
 
 
@@ -79,13 +84,43 @@ def _auth_state(user: User, db: Session) -> AuthUserResponse:
     )
 
 
-def _send_otp_or_503(email: str) -> None:
+def _send_otp_or_503(email: str) -> str:
     code = security.issue_otp(email)
     try:
         send_otp_email(email, code)
     except EmailConfigError:
         # Generic to the client; the real reason is logged inside email_service.
         raise HTTPException(status_code=503, detail="Email delivery is currently unavailable.")
+    return code
+
+
+_SIGNUP_COOKIE = "onus_signup"
+_SIGNUP_PATH = "/api/auth"
+
+
+def _binding_cookie_path(path: str) -> str:
+    # __Host- requires Path=/ and forbids Domain. Cookies retain scoped paths
+    # in HTTP-only development, where the prefix cannot be used.
+    return "/" if settings.SESSION_COOKIE_SECURE else path
+
+
+def _clear_binding_cookie(response: Response, name: str, path: str) -> None:
+    response.delete_cookie(security.browser_cookie_name(name), path=_binding_cookie_path(path),
+                           secure=settings.SESSION_COOKIE_SECURE, httponly=True, samesite="lax")
+
+
+def _pending_signup_key(token: str) -> str:
+    return f"signup_pending:{token}"
+
+
+def _stage_signup(response: Response, email: str, password_hash: str, code: str) -> None:
+    token = secrets.token_urlsafe(32)
+    security.get_redis().setex(_pending_signup_key(token), settings.OTP_TTL_SECONDS, json.dumps({
+        "email": email, "password_hash": password_hash, "code_hash": security._hash_code(code),
+    }))
+    response.set_cookie(security.browser_cookie_name(_SIGNUP_COOKIE), token, httponly=True,
+                        secure=settings.SESSION_COOKIE_SECURE, samesite="lax",
+                        max_age=settings.OTP_TTL_SECONDS, path=_binding_cookie_path(_SIGNUP_PATH))
 
 
 def _challenge_response(email: str) -> OTPChallengeResponse:
@@ -98,7 +133,7 @@ def _challenge_response(email: str) -> OTPChallengeResponse:
 
 # ── endpoints ────────────────────────────────────────────────────────────────
 @router.post("/signup", response_model=OTPChallengeResponse, status_code=201)
-def signup(request: SignupRequest, http_request: Request, db: Session = Depends(get_db)):
+def signup(request: SignupRequest, http_request: Request, response: Response, db: Session = Depends(get_db)):
     security.require_operator(request.email)
     security.enforce_rate_limit(f"signup:{_client_ip(http_request)}",
                                 settings.RATE_LIMIT_SIGNUP, settings.RATE_LIMIT_SIGNUP_WINDOW)
@@ -106,27 +141,33 @@ def signup(request: SignupRequest, http_request: Request, db: Session = Depends(
     if policy_error:
         raise HTTPException(status_code=400, detail=policy_error)
 
-    existing = db.query(User).filter(User.email == request.email).first()
+    existing = db.query(User).filter(User.email == request.email).populate_existing().with_for_update().first()
     if existing and existing.email_verified:
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
 
-    if existing:
-        # Abandoned/unverified signup — let them restart with a fresh password.
-        existing.password_hash = security.hash_password(request.password)
+    # Stage the credential in expiring browser-bound storage. A concurrent
+    # signup must never replace a credential while mailbox proof is in flight.
+    if not existing:
+        db.add(User(email=request.email, password_hash=None))
+    try:
         db.commit()
-    else:
-        db.add(User(email=request.email,
-                    password_hash=security.hash_password(request.password)))
-        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Account creation changed. Please retry.") from exc
 
-    _send_otp_or_503(request.email)
+    password_hash = security.hash_password(request.password)
+    code = _send_otp_or_503(request.email)
+    _stage_signup(response, request.email, password_hash, code)
     return _challenge_response(request.email)
 
 
 @router.post("/verify-otp", response_model=AuthUserResponse)
-def verify_otp(request: OTPVerifyRequest, response: Response, db: Session = Depends(get_db)):
+def verify_otp(request: OTPVerifyRequest, response: Response, http_request: Request,
+               db: Session = Depends(get_db)):
     security.require_operator(request.email)
-    user = db.query(User).filter(User.email == request.email).first()
+    # Serialize promotion with OAuth linking and other OTP submissions. Reload
+    # already-loaded ORM state after acquiring the lock.
+    user = db.query(User).filter(User.email == request.email).populate_existing().with_for_update().first()
     if user is None:
         # Don't confirm whether the email exists.
         raise HTTPException(status_code=400, detail="Incorrect or expired code.")
@@ -140,15 +181,32 @@ def verify_otp(request: OTPVerifyRequest, response: Response, db: Session = Depe
         raise HTTPException(status_code=429, detail="Too many attempts. Request a new code.")
 
     if not user.email_verified:
+        token = http_request.cookies.get(security.browser_cookie_name(_SIGNUP_COOKIE))
+        raw = security.get_redis().getdel(_pending_signup_key(token)) if token else None
+        pending = json.loads(raw) if raw else {}
+        candidate = None
+        if (pending.get("email") == request.email and
+                hmac.compare_digest(pending.get("code_hash", ""), security._hash_code(request.code))):
+            candidate = pending.get("password_hash")
+        # Legacy unverified hashes have no browser/mailbox proof either.
+        user.password_hash = candidate
         user.email_verified = True
+    try:
+        # Also release the row lock on already-verified accounts without
+        # changing established credentials.
         db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+    _clear_binding_cookie(response, _SIGNUP_COOKIE, _SIGNUP_PATH)
     token = security.create_session(user.id)
     _set_session_cookie(response, token)
     return _auth_state(user, db)
 
 
 @router.post("/resend-otp", response_model=OTPChallengeResponse)
-def resend_otp(request: ResendOTPRequest, db: Session = Depends(get_db)):
+def resend_otp(request: ResendOTPRequest, http_request: Request, response: Response,
+               db: Session = Depends(get_db)):
     security.require_operator(request.email)
     security.enforce_rate_limit(f"otp_resend:{request.email}",
                                 settings.RATE_LIMIT_OTP_RESEND, settings.RATE_LIMIT_OTP_RESEND_WINDOW)
@@ -162,7 +220,12 @@ def resend_otp(request: ResendOTPRequest, db: Session = Depends(get_db)):
     if wait > 0:
         raise HTTPException(status_code=429, detail=f"Please wait {wait}s before requesting another code.")
 
-    _send_otp_or_503(request.email)
+    code = _send_otp_or_503(request.email)
+    token = http_request.cookies.get(security.browser_cookie_name(_SIGNUP_COOKIE))
+    raw = security.get_redis().getdel(_pending_signup_key(token)) if token else None
+    pending = json.loads(raw) if raw else {}
+    if pending.get("email") == request.email:
+        _stage_signup(response, request.email, pending["password_hash"], code)
     return _challenge_response(request.email)
 
 
@@ -190,7 +253,7 @@ def login(request: LoginRequest, response: Response, http_request: Request,
 
 @router.post("/logout")
 def logout(request: Request, response: Response):
-    security.destroy_session(request.cookies.get(settings.SESSION_COOKIE_NAME))
+    security.destroy_session(request.cookies.get(security.session_cookie_name()))
     _clear_session_cookie(response)
     return {"ok": True}
 
@@ -232,7 +295,13 @@ def oauth_login(provider: str):
     if provider not in oauth.SUPPORTED or not oauth.provider_enabled(provider):
         raise HTTPException(status_code=404, detail=f"{provider} sign-in is not configured.")
     url = oauth.build_authorize_url(provider, _callback_uri(provider))
-    return RedirectResponse(url, status_code=307)
+    from urllib.parse import parse_qs, urlparse
+    state = parse_qs(urlparse(url).query)["state"][0]
+    redirect = RedirectResponse(url, status_code=307)
+    redirect.set_cookie(security.browser_cookie_name(f"onus_oauth_{provider}"), state, httponly=True,
+                        secure=settings.SESSION_COOKIE_SECURE, samesite="lax",
+                        max_age=settings.OAUTH_STATE_TTL_SECONDS, path=_binding_cookie_path(f"/api/auth/{provider}"))
+    return redirect
 
 
 @router.get("/{provider}/callback")
@@ -240,10 +309,18 @@ def oauth_callback(provider: str, request: Request, db: Session = Depends(get_db
                    code: str | None = None, state: str | None = None,
                    error: str | None = None):
     front = settings.APP_URL.rstrip("/")
+    def failed():
+        redirect = RedirectResponse(f"{front}/sign-in?error=oauth", status_code=303)
+        if provider in oauth.SUPPORTED:
+            _clear_binding_cookie(redirect, f"onus_oauth_{provider}", f"/api/auth/{provider}")
+        return redirect
     if not settings.REQUIRE_AUTH:
         raise HTTPException(status_code=404, detail="Not found")
     if error or not code or not state or provider not in oauth.SUPPORTED:
-        return RedirectResponse(f"{front}/sign-in?error=oauth", status_code=303)
+        return failed()
+    browser_state = request.cookies.get(security.browser_cookie_name(f"onus_oauth_{provider}"), "")
+    if not browser_state or not hmac.compare_digest(browser_state.encode(), state.encode()):
+        return failed()
     try:
         identity = oauth.exchange_and_fetch(provider, code, state)
         security.require_operator(identity["email"])
@@ -251,7 +328,7 @@ def oauth_callback(provider: str, request: Request, db: Session = Depends(get_db
         security.require_operator(user.email)
     except oauth.OAuthError as e:
         logger.warning("oauth %s callback failed: %s", provider, e)
-        return RedirectResponse(f"{front}/sign-in?error=oauth", status_code=303)
+        return failed()
 
     token = security.create_session(user.id)
     # '/' used to be the scan form; it is now the public marketing landing, so
@@ -259,4 +336,5 @@ def oauth_callback(provider: str, request: Request, db: Session = Depends(get_db
     # Matches the password path, which resolves to /scan/new via nextTarget().
     redirect = RedirectResponse(f"{front}/scan/new", status_code=303)
     _set_session_cookie(redirect, token)
+    _clear_binding_cookie(redirect, f"onus_oauth_{provider}", f"/api/auth/{provider}")
     return redirect

@@ -56,6 +56,7 @@ import { DecorDefs, Motif } from './decor'
 
 interface UiFinding {
   id: number
+  type?: string
   title: string
   severity: Severity
   cvss: number
@@ -68,12 +69,19 @@ interface UiFinding {
   cve?: string
   remediation: string[]
   confidence?: string
+  details?: Record<string, unknown>
+  sources?: string[]
+  target?: string
   verificationNote?: string
 }
 
 function mapFinding(f: ApiFinding, i: number): UiFinding {
   return {
     id: i,
+    type: f.type,
+    details: f.details,
+    sources: f.found_by,
+    target: f.target,
     title: f.title,
     severity: normalizeSeverity(f.severity),
     cvss: typeof f.cvss_score === 'number' ? f.cvss_score : 0,
@@ -97,6 +105,8 @@ export function ReportDashboard({ jobId }: { jobId: string }) {
   const [failed, setFailed] = useState(false)
   const [domain, setDomain] = useState<string>('')
   const [data, setData] = useState<{
+    execution: import("@/lib/api").ModuleExecution[]
+    warning?: string | null
     aiUnavailable: boolean | null
     summary: string
     risk: number
@@ -120,6 +130,8 @@ export function ReportDashboard({ jobId }: { jobId: string }) {
     try {
       const res = await getFindings(jobId)
       setData({
+        execution: res.module_execution ?? [],
+        warning: res.incomplete_modules_warning,
         aiUnavailable: res.ai_unavailable ?? null,
         summary: res.executive_summary || '',
         risk: res.risk_score ?? 0,
@@ -277,12 +289,26 @@ export function ReportDashboard({ jobId }: { jobId: string }) {
               </Panel>
             </div>
 
+            {data && <Panel className="mt-6 p-5" aria-label="Assessment coverage">
+              <h2 className="font-semibold text-ink">Assessment coverage</h2>
+              <p className="mt-2 text-sm text-ink-dim">{data.warning || 'Findings apply only to recorded checks. Missing coverage is not assessed.'}</p>
+              {!data.execution.length ? <p className="mt-2">Execution coverage unavailable. Assessment completeness cannot be established.</p> : data.execution.map((m, i) => <div key={m.module + i} className="mt-3 break-words border-t border-line pt-2 text-sm">
+                <strong>{m.module}: {m.status}</strong>
+                <p>Assessed: {m.assessed?.join('; ') || 'Not declared'}</p>
+                <p>Not assessed: {m.not_assessed?.join('; ') || 'Not declared'}</p>
+                {typeof m.request_count === 'number' && <p>Requests: {m.request_count} / {m.request_budget ?? 'not declared'}</p>}
+                {Object.entries(m.tool_statuses || {}).map(([tool, status]) => <p key={tool}>{tool}: {status}</p>)}
+                {Object.entries(m.tool_images || {}).map(([tool, image]) => <p key={tool} className="break-all font-mono text-xs">{tool} image: {image}</p>)}
+                {m.error && <p>{m.error}</p>}
+                {(m.provenance || m.source || m.coverage) ? <pre className="whitespace-pre-wrap break-all">{JSON.stringify({provenance:m.provenance, source:m.source, coverage:m.coverage}, null, 2)}</pre> : null}
+              </div>)}
+            </Panel>}
             {/* RECON // TOPOLOGY - the discovered subdomains rendered as a static
                 command-center node graph, built from the REAL recon result set
                 (parsed from the findings the API already returns). Revealed all
                 at once with a single staggered entrance - never animated as a
                 live discovery process, so nothing is shown that wasn't found. */}
-            {data && (
+            {data && data.execution.some(m => m.module === "recon" && ["success", "partial"].includes(m.status)) && data.findings.some(f => f.module === "recon" && ["subdomain_found", "live_subdomain", "open_port", "open_port_naabu"].includes(f.type || "")) && (
               <ReconTopology
                 findings={data.findings}
                 domain={domain || jobId}
@@ -601,8 +627,11 @@ function FindingRow({ f, open, onToggle }: { f: UiFinding; open: boolean; onTogg
 
               <div>
                 <SectionLabel>Evidence</SectionLabel>
-                <pre className="mt-1.5 max-h-[200px] overflow-auto rounded-md border border-line bg-[#07080a] p-3 font-mono text-[11.5px] leading-relaxed text-[var(--color-cyan)]">
+                <pre className="mt-1.5 max-h-[400px] overflow-auto whitespace-pre-wrap break-all rounded-md border border-line bg-raised-2 p-3 font-mono text-[11.5px] leading-relaxed text-[var(--color-cyan)]">
                   {f.evidence || '(no evidence captured)'}
+                  {f.details && Object.keys(f.details).length > 0 ? '\nDetails: ' + JSON.stringify(f.details, null, 2) : ''}
+                  {f.sources?.length ? '\nSources: ' + f.sources.join(', ') : ''}
+                  {f.target ? '\nTarget: ' + f.target : ''}
                 </pre>
 
                 <div className="mt-4">

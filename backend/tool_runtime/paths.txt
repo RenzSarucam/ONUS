@@ -1,0 +1,6 @@
+robots.txt
+security.txt
+.well-known/security.txt
+admin
+login
+api

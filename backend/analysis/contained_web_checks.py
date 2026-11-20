@@ -137,21 +137,25 @@ def recon(domain: str, fetch, dns_addresses: list[str]) -> dict:
                        error="Observation timed out" if timeout else "Observation refused or unavailable", **coverage)
 
 
-def owasp(domain: str, fetch) -> dict:
-    """Five fixed, non-destructive lab GET indicators; never claim complete assessment."""
+def owasp(domain: str, fetch, *, profile="lab") -> dict:
+    """Five bounded GET indicators; never claim complete OWASP assessment."""
     findings, assessed, unavailable = [], [], []
     coverage = {"assessed": assessed, "not_assessed": list(_OWASP_NOT_ASSESSED)}
-    if domain != "juiceshop.test" or not callable(fetch):
-        return _result("owasp", [], "failed", error="Dedicated authorized lab target required", **coverage)
+    if (not isinstance(domain, str) or not _HOST.fullmatch(domain) or not callable(fetch)
+            or (profile == "lab" and domain != "juiceshop.test")
+            or profile not in ("lab", "approved_public")):
+        return _result("owasp", [], "failed", error="Valid authorized target required", **coverage)
+    baseline_path, quote_path, identity_path = (_BASELINE, _QUOTE, _IDENTITY) if domain == "juiceshop.test" else (
+        "/?onus_probe=onus_control", "/?onus_probe=%27", "/.well-known/onus-assessment-identity")
     replies = {}
-    checks = (("/", "CSP response header"), (_BASELINE, "Search baseline"),
-              (_QUOTE, "Database error disclosure indicator"),
-              (_REFLECTION, "Inert marker reflection"), (_IDENTITY, "Anonymous identity indicator"))
+    checks = (("/", "CSP response header"), (baseline_path, "Search baseline"),
+              (quote_path, "Database error disclosure indicator"),
+              (_REFLECTION, "Inert marker reflection"), (identity_path, "Anonymous identity indicator"))
     try:
         for path, label in checks:
             reply = _response(fetch, path)
             # The quote probe may disclose a database error through an HTTP 500.
-            acceptable = 200 <= reply["status"] < 300 or (path == _QUOTE and reply["status"] >= 400)
+            acceptable = 200 <= reply["status"] < 300 or (path == quote_path and reply["status"] >= 400)
             if not acceptable:
                 unavailable.append(label)
                 continue
@@ -160,12 +164,12 @@ def owasp(domain: str, fetch) -> dict:
             if path == "/" and not reply["headers"].get("content-security-policy", "").strip():
                 findings.append(_finding("owasp", domain, "missing_csp", "Content-Security-Policy header missing",
                                          "No CSP set - XSS mitigation policy absent", "Medium", "confirmed"))
-            elif path == _QUOTE:
-                if _BASELINE not in replies:
+            elif path == quote_path:
+                if baseline_path not in replies:
                     unavailable.append(label)
                     assessed.remove(label)
                     continue
-                baseline = replies[_BASELINE]["body"].lower()
+                baseline = replies[baseline_path]["body"].lower()
                 probe = reply["body"].lower()
                 if any(token in probe and token not in baseline for token in _SQL_ERRORS):
                     findings.append(_finding("owasp", domain, "error_disclosure", "Database error disclosure indicator",
@@ -174,7 +178,7 @@ def owasp(domain: str, fetch) -> dict:
             elif path == _REFLECTION and b"ONUS_PROBE_MARKER" in reply["body"]:
                 findings.append(_finding("owasp", domain, "inert_marker_reflection", "Inert marker reflection observation",
                                          "The response contains the inert supplied marker. Script execution was not assessed."))
-            elif path == _IDENTITY:
+            elif path == identity_path:
                 try:
                     payload = json.loads(reply["body"])
                 except (ValueError, UnicodeError, RecursionError):

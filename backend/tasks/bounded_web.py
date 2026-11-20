@@ -10,9 +10,11 @@ from tasks.transport_deadline import transport_deadline
 
 
 def enabled(domain, mode):
-    return (domain == "juiceshop.test" and mode == "full"
+    return (mode == "full" and ((domain != "juiceshop.test" and
+            os.environ.get("ONUS_APPROVED_HTTP") == "1") or
+            (domain == "juiceshop.test"
             and os.environ.get("ONUS_CONTAINED_WEB") == "1"
-            and os.environ.get("ONUS_LAB_FULL") == "1")
+            and os.environ.get("ONUS_LAB_FULL") == "1")))
 
 
 def collect(module, scan_id, domain, auth=None):
@@ -34,7 +36,8 @@ def collect(module, scan_id, domain, auth=None):
         require_transport_scope(domain)
         used += 1
         last = time.monotonic()
-        response = guarded_get("http://" + domain + path, follow=False, stream=True,
+        scheme = "http" if domain == "juiceshop.test" else "https"
+        response = guarded_get(scheme + "://" + domain + path, follow=False, stream=True,
                                timeout=(min(3, remaining), min(5, remaining)),
                                headers={"Accept-Encoding": "identity"})
         try:
@@ -66,7 +69,7 @@ def collect(module, scan_id, domain, auth=None):
                 addresses = resolve_public_ips(domain)
                 result = recon(domain, fetch, addresses)
             else:
-                result = owasp(domain, fetch)
+                result = owasp(domain, fetch, profile="lab" if domain == "juiceshop.test" else "approved_public")
             if time.monotonic() - started >= 25:
                 raise TimeoutError("Module time budget exceeded")
             require_transport_scope(domain)

@@ -16,12 +16,14 @@ const nextConfig = {
     // localhost:8000. Mirrors the existing frontend exactly and is what keeps
     // requests inside the backend's hardcoded CORS allowlist.
     const apiBase = process.env.NEXT_INTERNAL_API_URL || 'http://localhost:8000'
-    return [
+    // Run the proxy only after local routes, including the reserved internal
+    // capability API deny route, have had a chance to handle the request.
+    return { fallback: [
       {
         source: '/api/:path*',
         destination: `${apiBase}/api/:path*`,
       },
-    ]
+    ] }
   },
 }
 

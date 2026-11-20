@@ -4,6 +4,7 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+      target: qa
     network_mode: none
     read_only: true
     cap_drop: [ALL]

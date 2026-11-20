@@ -35,7 +35,7 @@ _VECTOR_RE = re.compile(
 
 
 def parse_vector(vector: str) -> Dict[str, str]:
-    m = _VECTOR_RE.match(vector.strip())
+    m = _VECTOR_RE.fullmatch(vector.strip().removeprefix("CVSS:3.1/"))
     if not m:
         raise ValueError(f'Malformed CVSS v3.1 vector: {vector!r}')
     return m.groupdict()
@@ -305,7 +305,10 @@ def _resolve_vector(ftype: str, finding: dict) -> Tuple[str, Optional[float], bo
     if ftype.startswith(_NUCLEI_PREFIX):
         severity = finding.get('severity', 'Informational')
         band_vector = _BAND_VECTOR.get(severity, _BAND_VECTOR['Informational'])
-        trusted_score = float(finding.get('cvss', 0.0) or 0.0)
+        raw_score = finding.get('cvss')
+        trusted_score = float(raw_score) if raw_score is not None else None
+        if trusted_score is not None and not 0 <= trusted_score <= 10:
+            raise ValueError('CVSS score must be between 0 and 10')
         return band_vector, trusted_score, False
 
     if ftype.startswith(_TRUST_SOURCE_PREFIXES) or ftype in _TRUST_SOURCE_TYPES:

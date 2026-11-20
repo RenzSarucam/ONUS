@@ -225,6 +225,7 @@ def require_transport_scope(host):
     scope = _job_scope.get()
     if scope is None or scope[0] != host or not can_start_scan(host, scope[1]) or not scope[2]():
         raise SsrfBlocked("No matching target approval")
+    return scope[1]
 
 
 def checked_origin(url):

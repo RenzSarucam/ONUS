@@ -1,5 +1,6 @@
 """Run backend acceptance regressions with Python TCP limited to test-owned loopback listeners."""
 import os
+import argparse
 from pathlib import Path
 import secrets
 import sys
@@ -7,6 +8,9 @@ from weakref import WeakSet
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--without-node-fixture', action='store_true', help='Python-only QA image; native PostgreSQL CI covers storage separately')
+    args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     os.chdir(root)
     sys.path.insert(0, str(root / "backend"))
@@ -29,7 +33,10 @@ def main():
             if not any(s.fileno() >= 0 and s.getsockname()[:2] == addr[:2] for s in list(listeners)):
                 raise RuntimeError("Destination outside suite-owned listeners")
     sys.addaudithook(guard)
-    return pytest.main(["-q", "--tb=short", "backend/tests", "scripts/tests", "scripts/fixtures/test_evidence_store.py"])
+    paths = ["backend/tests", "scripts/tests"]
+    if not args.without_node_fixture:
+        paths.append("scripts/fixtures/test_evidence_store.py")
+    return pytest.main(["-q", "--tb=short", *paths])
 
 
 if __name__ == "__main__":

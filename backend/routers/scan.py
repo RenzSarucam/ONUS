@@ -32,7 +32,8 @@ logger = logging.getLogger(__name__)
 # went stale the moment recon.py's own hard limit was raised past 1080.
 from tasks.recon import _RECON_HARD_LIMIT
 from tasks.scan_orchestrator import _AGGREGATE_HARD_LIMIT
-STUCK_SCAN_DEADLINE = timedelta(seconds=_RECON_HARD_LIMIT + _AGGREGATE_HARD_LIMIT + 120)
+from tasks.contained_tool import TOOL_HARD_LIMIT
+STUCK_SCAN_DEADLINE = timedelta(seconds=max(_RECON_HARD_LIMIT, TOOL_HARD_LIMIT) + _AGGREGATE_HARD_LIMIT + 120)
 
 
 def _is_waiting(scan: Scan) -> bool:
@@ -242,7 +243,7 @@ def create_scan(request: ScanRequest, http_request: Request, db: Session = Depen
 
     # Account-less claim-key gate (REQUIRE_DOMAIN_VERIFICATION). FULL only -
     # a QUICK assessment is passive and never requires ownership.
-    if settings.REQUIRE_DOMAIN_VERIFICATION and mode == "full":
+    if settings.REQUIRE_DOMAIN_VERIFICATION and mode == "full" and current_user is None:
         from routers.verify import domain_has_valid_claim
         if not domain_has_valid_claim(db, request.domain, request.claim_key):
             raise HTTPException(
@@ -251,11 +252,39 @@ def create_scan(request: ScanRequest, http_request: Request, db: Session = Depen
                        "(POST /api/verify/domain) and pass the returned claim_key.",
             )
 
+    original_claim_id = None
+    if current_user:
+        from engagements import approve_admission, original_claim_for_admission
+        try:
+            approve_admission(db, current_user.id, request.domain, mode, request.approval_id)
+            if mode == "full":
+                original_claim_id = original_claim_for_admission(
+                    db, current_user.id, request.domain,
+                    request.claim_key)
+        except PermissionError:
+            raise HTTPException(status_code=403, detail={
+                "code": "ASSESSMENT_APPROVAL_REQUIRED",
+                "message": "Record valid developer approval and domain verification before scanning.",
+            }) from None
+
     # Reaping can commit. Take the admission lock afterwards and keep it
     # through the duplicate lookup and insert to serialize identical requests.
     _reap_stuck_scans(db)
     from tasks.queue_scheduler import lock_queue
     lock_queue(db)
+    # Serialize with approval revocation after any reaper commit. Keep this
+    # authorization lock through deduplication/admission INSERT and commit.
+    if current_user:
+        try:
+            approve_admission(db, current_user.id, request.domain, mode, request.approval_id, lock=True)
+            if mode == "full":
+                original_claim_id = original_claim_for_admission(
+                    db, current_user.id, request.domain,
+                    request.claim_key, lock=True)
+        except PermissionError:
+            raise HTTPException(status_code=403, detail={
+                "code": "ASSESSMENT_APPROVAL_REQUIRED", "message": "Assessment approval changed or expired.",
+            }) from None
     # Reuse only an uncredentialed job in the same operator and mode scope.
     # Checked before the concurrency cap below since this path never creates
     # a new scan (returns the existing job_id), so it shouldn't be rejected
@@ -266,6 +295,8 @@ def create_scan(request: ScanRequest, http_request: Request, db: Session = Depen
             Scan.domain == request.domain,
             Scan.user_id == (current_user.id if current_user else None),
             Scan.scan_type == mode,
+            Scan.approval_id == request.approval_id,
+            Scan.domain_verification_id == original_claim_id,
             Scan.credentialed.is_(False),
             Scan.status.in_([ScanStatus.queued, ScanStatus.running, ScanStatus.analysing]),
             Scan.created_at >= ten_minutes_ago,
@@ -323,6 +354,8 @@ def create_scan(request: ScanRequest, http_request: Request, db: Session = Depen
         status=ScanStatus.queued,
         scan_type=mode,
         user_id=(current_user.id if current_user else None),
+        approval_id=request.approval_id,
+        domain_verification_id=original_claim_id,
         module_statuses={module_id: "queued" for module_id in module_ids_for_mode(mode)},
     )
     # Queue on + slot free => claim the slot now. Queue on + full => leave NULL
@@ -595,6 +628,9 @@ def get_findings(scan_id: UUID, http_request: Request, db: Session = Depends(get
     findings = analysis.get("findings", [])
 
     return FindingsResponse(
+        module_execution=analysis.get("module_execution", []),
+        scan_metadata=analysis.get("scan_metadata", {}),
+        incomplete_modules_warning=analysis.get("incomplete_modules_warning"),
         ai_unavailable=analysis.get("ai_unavailable"),
         executive_summary=analysis.get("executive_summary", ""),
         risk_score=analysis.get("risk_score", 0),

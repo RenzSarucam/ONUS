@@ -127,15 +127,15 @@ def _collapse_response_fingerprints(findings: List[dict]) -> List[dict]:
         # details/found_by are overridden below.
         collapsed = dict(members[0])
         collapsed['title'] = (
-            f'{len(members)} paths returned identical HTTP {status} '
+            f'{len(members)} paths returned similar HTTP {status} '
             f'response (~{size_avg} bytes)'
         )
         collapsed['evidence'] = (
             '; '.join(example_paths) +
             (f'; ...and {len(members) - 3} others (full list in appendix)'
              if len(members) > 3 else '')
-        )[:500]
-        collapsed['details'] = {'matched_paths': paths}
+        )
+        collapsed['details'] = {'matched_paths': paths, 'grouping_basis': 'same target, type, status and approximate response length; bodies not compared', 'members': members}
         collapsed['found_by'] = sorted({
             source for m in members for source in m.get('found_by', [])
         })
@@ -189,6 +189,11 @@ def aggregate(module_results: List[dict]) -> dict:
                 'not_assessed': result.get('not_assessed', []),
                 'request_count': result.get('request_count'),
                 'request_budget': result.get('request_budget'),
+                'provenance': result.get('provenance'),
+                'source': result.get('source'),
+                'coverage': result.get('coverage'),
+                'tool_statuses': result.get('tool_statuses', {}),
+                'tool_images': result.get('tool_images', {}),
             })
         elif isinstance(result, list):
             # Defensive fallback for a module not yet updated to the new
@@ -241,11 +246,6 @@ def aggregate(module_results: List[dict]) -> dict:
 
     # 4. Sort Critical → High → Medium → Low → Informational
     merged.sort(key=lambda f: _SEVERITY_ORDER.get(f.get('severity', 'Info'), 4))
-
-    # 5. Truncate evidence to 500 chars
-    for f in merged:
-        if len(f.get('evidence', '')) > 500:
-            f['evidence'] = f['evidence'][:500]
 
     # 6. Stable finding_id - lets the CVSS scorer and the Ollama description
     #    merge (analysis/ollama_client.py) match findings back up after the

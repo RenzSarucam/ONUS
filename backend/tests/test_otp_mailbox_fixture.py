@@ -17,6 +17,7 @@ def test_session_from_in_memory_mailbox_and_revocation(monkeypatch):
     monkeypatch.setattr("routers.auth.send_otp_email", lambda to, code: mailbox.update({to: code}))
     db = MagicMock()
     user_query = MagicMock()
+    user_query.filter.return_value.populate_existing.return_value.with_for_update.return_value = user_query.filter.return_value
     user_query.filter.return_value.first.return_value = None
     empty = MagicMock()
     empty.filter.return_value.first.return_value = None

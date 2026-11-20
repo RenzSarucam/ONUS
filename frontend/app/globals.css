@@ -58,7 +58,7 @@
 
   /* Periwinkle — italic display accent + secondary highlight */
   --color-indigo: #5b5bd6;
-  --color-indigo-soft: #c4a1ff;
+  --color-indigo-soft: #6550ad;
 
   /* Pastel section blocks */
   --color-peach: #f8d6b3;
@@ -415,3 +415,7 @@ body::before {
   50%      { transform: translate3d(0, -14px, 0) rotate(calc(var(--rot, 0deg) + 1.2deg)); }
 }
 .plate-drift { animation: onus-drift 13s ease-in-out infinite; will-change: transform; }
+
+/* Keep focused controls and touch targets usable across the operator views. */
+:where(button, a, input, select, textarea):focus-visible { outline: 3px solid var(--color-accent); outline-offset: 3px; }
+@media (pointer: coarse) { button, a[role="button"], nav a { min-height: 44px; min-width: 44px; } }

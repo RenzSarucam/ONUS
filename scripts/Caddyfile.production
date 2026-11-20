@@ -1,0 +1,10 @@
+{
+    email {$ONUS_TLS_EMAIL}
+}
+{$ONUS_HOST} {
+    encode zstd gzip
+    header Strict-Transport-Security "max-age=31536000"
+    @internal path /api/internal /api/internal/*
+    respond @internal 404
+    reverse_proxy frontend:3000
+}

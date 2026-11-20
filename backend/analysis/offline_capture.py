@@ -106,11 +106,11 @@ def analyze(raw, host, registry, *, mode="quick"):
             "sha256": hashlib.sha256(raw).hexdigest(), "module_results": results}
 
 
-def analyze_tls_session(session, host, registry):
+def analyze_tls_session(session, host, registry, *, mode="quick"):
     """Read an already negotiated, verifying client TLS session; initiate no I/O."""
     if not isinstance(session, (ssl.SSLObject, ssl.SSLSocket)) or session.server_side or session.server_hostname != host:
         raise PermissionError("Expected a client TLS session for the exact approved host")
-    if not can_start_scan(host, "quick", registry=registry):
+    if not can_start_scan(host, mode, registry=registry):
         raise PermissionError("No current approval for the requested mode")
     if session.context.verify_mode != ssl.CERT_REQUIRED or not session.context.check_hostname:
         raise PermissionError("Certificate and hostname verification are required")
@@ -134,7 +134,7 @@ def analyze_tls_session(session, host, registry):
                "tls": {"protocol": session.version(), "not_before": timestamp("notBefore"),
                        "not_after": timestamp("notAfter")}}
     raw = json.dumps(capture, sort_keys=True, separators=(",", ":")).encode()
-    result = analyze(raw, host, registry)
+    result = analyze(raw, host, registry, mode=mode)
     result.update(source="verified_tls_socket" if isinstance(session, ssl.SSLSocket) else "client_memory_tls_session", observation=capture, cipher=cipher[0],
                   certificate_sha256=hashlib.sha256(der).hexdigest())
     return result

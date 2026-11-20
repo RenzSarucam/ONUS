@@ -1,0 +1,143 @@
+# Deployment candidate: build/review exact source images first; see docs/PRODUCTION.md.
+name: onus-production
+x-app: &app
+  image: ${ONUS_APP_IMAGE:?supply reviewed runtime image by digest}
+  user: "1000:1000"
+  read_only: true
+  tmpfs: ["/tmp:size=192m,mode=1777"]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  restart: unless-stopped
+  cpus: 2
+  mem_limit: 768m
+  pids_limit: 128
+  env_file: ${ONUS_RUNTIME_ENV_FILE:?path to protected runtime environment file outside checkout}
+  environment:
+    ONUS_ENV: production
+    REQUIRE_AUTH: "true"
+    REQUIRE_DOMAIN_VERIFICATION: "true"
+    SESSION_COOKIE_SECURE: "true"
+    SESSION_COOKIE_SAMESITE: lax
+    APP_URL: https://${ONUS_HOST:?public DNS hostname}
+    CORS_ORIGINS: https://${ONUS_HOST:?required}
+    ALLOWED_HOSTS: ${ONUS_HOST:?required},backend,127.0.0.1
+    EMAIL_BACKEND: smtp
+    EMAIL_DEV_CONSOLE_OK: "false"
+    SMTP_STARTTLS: "true"
+    ONUS_LOCAL_LAB_JUICESHOP: "0"
+  configs:
+    - source: registry
+      target: /app/backend/approved_targets.json
+
+services:
+  postgres:
+    image: ${ONUS_POSTGRES_IMAGE:?supply reviewed PostgreSQL 16 image by digest}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: onus
+      POSTGRES_USER: bootstrap
+      POSTGRES_PASSWORD: ${ONUS_DB_ADMIN_PASSWORD:?independent random bootstrap password}
+      ONUS_DB_PASSWORD: ${ONUS_DB_PASSWORD:?independent random application password}
+    configs:
+      - source: init_role
+        target: /docker-entrypoint-initdb.d/10-onus.sql
+    volumes: [postgres:/var/lib/postgresql/data]
+    networks: [database]
+    healthcheck:
+      test: [CMD, pg_isready, -U, onus, -d, onus]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 128
+  redis:
+    image: ${ONUS_REDIS_IMAGE:?supply reviewed Redis image by digest}
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${ONUS_REDIS_PASSWORD:?independent random broker password}
+    command: [sh, -ec, 'exec redis-server --appendonly yes --requirepass "$$REDISCLI_AUTH"']
+    volumes: [redis:/data]
+    networks: [broker]
+    healthcheck:
+      test: [CMD-SHELL, 'redis-cli ping | grep -qx PONG']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 64
+  migrate:
+    <<: *app
+    restart: "no"
+    healthcheck: {disable: true}
+    working_dir: /app
+    command: [python, -m, alembic, upgrade, head]
+    networks: [database]
+    depends_on:
+      postgres: {condition: service_healthy}
+  backend:
+    <<: *app
+    networks: [dashboard, database, broker, outbound]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  worker:
+    <<: *app
+    command: [celery, -A, tasks.celery_app, worker, --concurrency=1, --prefetch-multiplier=1]
+    networks: [database, broker, outbound]
+    healthcheck:
+      test: [CMD-SHELL, 'celery -A tasks.celery_app inspect ping -d "celery@$$HOSTNAME" --timeout=3 | grep -q pong']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  frontend:
+    image: ${ONUS_FRONTEND_IMAGE:?supply reviewed frontend image by digest; build API URL http://backend:8000}
+    user: "1000:1000"
+    read_only: true
+    tmpfs: ["/tmp:size=64m,mode=1777", "/app/.next/cache:size=64m,uid=1000,gid=1000,mode=0700"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    networks: [dashboard]
+    depends_on:
+      backend: {condition: service_healthy}
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 128
+  ingress:
+    image: ${ONUS_INGRESS_IMAGE:?supply reviewed Caddy 2 image by digest}
+    restart: unless-stopped
+    environment:
+      ONUS_HOST: ${ONUS_HOST:?required}
+      ONUS_TLS_EMAIL: ${ONUS_TLS_EMAIL:?ACME account email}
+    ports: ["80:80", "443:443"]
+    configs:
+      - source: caddy
+        target: /etc/caddy/Caddyfile
+    volumes: [caddy_data:/data, caddy_config:/config]
+    networks: [edge, dashboard]
+    depends_on:
+      frontend: {condition: service_healthy}
+    mem_limit: 128m
+    cpus: 1
+    pids_limit: 64
+
+configs:
+  registry: {file: "${ONUS_REGISTRY_FILE:?path to reviewed authorization registry outside checkout}"}
+  init_role: {file: ./scripts/init_production_role.sql}
+  caddy: {file: ./scripts/Caddyfile.production}
+volumes:
+  postgres: {}
+  redis: {}
+  caddy_data: {}
+  caddy_config: {}
+networks:
+  edge: {}
+  outbound: {}
+  dashboard: {internal: true}
+  database: {internal: true}
+  broker: {internal: true}
