@@ -32,7 +32,9 @@ jobs:
           docker compose build offline-tests
           docker compose run --rm offline-tests
   frontend:
-    runs-on: ubuntu-latest
+    # Playwright 1.56.1 has browser/dependency mappings for Ubuntu 24.04.
+    # Keep this explicit so ubuntu-latest migrations cannot break installation.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       NEXT_TELEMETRY_DISABLED: "1"
