@@ -48,6 +48,13 @@ def test_proxy_forwards_only_approved_relative_path(proxy):
     assert len(context.observations) == 1
 
 
+def test_nikto_loopback_host_without_port_cannot_select_a_destination(proxy):
+    address, context = proxy
+    assert request(address, '/', headers={'Host': '127.0.0.1'}) == (200, b'synthetic response')
+    assert request(address, '/', headers={'Host': '127.0.0.1:8000'})[0] == 403
+    assert context.calls == ['/']
+
+
 @pytest.mark.parametrize("path", ["http://outside.invalid/", "//outside.invalid/", "/admin", "/?token=secret", "/%2e%2e/"])
 def test_proxy_refuses_scope_expansion_without_upstream(proxy, path):
     address, context = proxy

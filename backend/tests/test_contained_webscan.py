@@ -20,6 +20,13 @@ def test_zap_csp_claim_requires_actual_observed_absence():
     assert parse_web_output("zap", raw, DOMAIN, ORIGIN, [observation(csp=True)]) == []
 
 
+def test_zap_baseline_root_uri_without_trailing_slash_is_corroborated():
+    from analysis.contained_webscan import parse_web_output
+    raw = json.dumps({"site": [{"@name": ORIGIN, "alerts": [{"pluginid": "10038", "instances": [{"uri": ORIGIN, "method": "GET"}]}]}]}).encode()
+    result = parse_web_output("zap", raw, DOMAIN, ORIGIN, [observation()])
+    assert len(result) == 1 and result[0]['details']['path'] == '/'
+
+
 def test_nikto_messages_do_not_supply_severity_or_sensitive_evidence():
     from analysis.contained_webscan import parse_web_output
     raw = json.dumps([{"host": "127.0.0.1", "port": "8080", "vulnerabilities": [{

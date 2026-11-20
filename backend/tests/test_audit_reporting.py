@@ -72,7 +72,8 @@ def test_zero_findings_pdf_does_not_assert_target_safety(status):
     analysis = _make_analysis()
     analysis['module_execution'] = [{'module':'recon','status':status}]
     pdf = generate_pdf(_make_scan(), analysis, store_in_db=False)
-    text = '\n'.join(page.extract_text() for page in PdfReader(io.BytesIO(pdf)).pages)
+    # PDF line wrapping varies with the installed fonts on Linux and Windows.
+    text = ' '.join(' '.join(page.extract_text() for page in PdfReader(io.BytesIO(pdf)).pages).split())
     assert 'well-configured' not in text
     assert 'does not establish target safety' in text
 

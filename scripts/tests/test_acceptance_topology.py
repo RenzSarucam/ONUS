@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import subprocess
 import sys
 import unittest
@@ -12,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check_acceptance import IMAGES, ROOT, SECRET_NAMES, topology
 
 
+@unittest.skipUnless(shutil.which("docker"), "requires host Docker Compose CLI for configuration rendering")
 class TopologyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

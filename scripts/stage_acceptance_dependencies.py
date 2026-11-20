@@ -93,12 +93,13 @@ def main():
         if line.startswith("SQLAlchemy @ "):
             url, digest = line.split()[2].split("#sha256=")
             tasks[digest] = (url, args.folder / Path(urlsplit(url).path).name, "sha256", digest)
-    for line in (ROOT / "backend/requirements-acceptance.lock").read_text().splitlines():
-        if line.startswith("#"):
-            continue
-        pin, url = line.split("  # ")
-        digest = pin.split("--hash=sha256:")[1]
-        tasks[digest] = (url, args.folder / Path(urlsplit(url).path).name, "sha256", digest)
+    for lock in ("backend/requirements-acceptance.lock", "backend/tool_runtime/requirements-zap.lock"):
+        for line in (ROOT / lock).read_text().splitlines():
+            if not line or line.startswith("#"):
+                continue
+            pin, url = line.split("  # ")
+            digest = pin.split("--hash=sha256:")[1]
+            tasks[digest] = (url, args.folder / Path(urlsplit(url).path).name, "sha256", digest)
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(lambda args: fetch(*args), tasks.values()))
     print(f"{len(tasks)} archives verified, {sum(args[1].stat().st_size for args in tasks.values())} bytes")

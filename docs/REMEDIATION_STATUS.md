@@ -1,7 +1,7 @@
 # ONUS remediation status — 20 November 2026
 
-Base commit: `bd0b3b6d080bf8f416cecf87af751b5f707e5c36`, branch `main`.
-Changes are uncommitted and unpublished. `ONUS_FULL_CODEBASE_AUDIT.md` remains the historical audit baseline.
+Source baseline for Docker verification: `982294a5032f95878dfdddbad08cc7002756c813`, branch `main`.
+The earlier remediation was committed before this Docker session. New runtime/test fixes remain uncommitted; no commit, push or deployment was performed in this verification. `ONUS_FULL_CODEBASE_AUDIT.md` remains the historical audit baseline.
 
 ## Implemented source changes
 
@@ -15,6 +15,10 @@ Changes are uncommitted and unpublished. `ONUS_FULL_CODEBASE_AUDIT.md` remains t
 - Public API boundary: Caddy denies internal capability routes, and the frontend reserves them locally with 404 responses. The API proxy uses fallback rewrites so it cannot bypass those local routes.
 
 ## Verified results so far
+
+**Docker follow-up completed:** [actual image/native/scanner evidence](DOCKER_VERIFICATION_2026-11-20.md). Final host suite: **625 passed, 9 skipped, 32 passing subtests** (`D:/onus-host-verified-20261120.log`). Final Linux QA suite: **613 passed, 20 skipped, 32 passing subtests**; separate native run: **8 passed**, restore verified 9 tables/3 stored reports. All five scanner binaries completed under the contained fixture profile and production parsers, plus kernel/proxy/deadline/output/cleanup probes. Frontend Docker build and hardened container smoke passed. Earlier source-only results below are historical, overlapping coverage; do not sum them.
+
+Runtime fixes include archive extraction inside Linux, Nikto dependencies/default config/loopback Host compatibility, isolated hash-pinned ZAP Python dependencies and required packaged add-ons, bounded ZAP library workspace/report path, and exact origin-only root URL normalization. These are regression-tested; no runtime manifest has been activated.
 
 Final source checks on 20 November 2026 (overlapping coverage; do not sum focused runs):
 
@@ -31,11 +35,11 @@ One earlier independent test invocation omitted the required 64-bit PDF DLL conf
 
 ## Remaining gates
 
-1. Docker Linux engine remains unavailable (named pipe absent, rechecked 20 November). No Desktop startup was attempted because it could restart existing operational containers. New image builds, disposable native PostgreSQL/Redis/Celery acceptance, and actual network-none/tool execution remain blocked by runtime availability.
-2. Eight native tests now seed real application, approval and original domain records. They remain skipped, alongside one Linux-specific deadline test; none is counted as passing.
-3. After Docker is available in an appropriate isolated test window, verify image source provenance, denied off-scope/control-plane connections, positive execution for Nuclei/FFUF/ZAP/Nikto/Katana, cancellation/timeouts/budgets, native persistence and PDF output, then backup/restore and browser end-to-end acceptance.
-4. Keep accepted runtime manifests absent/false until the required runtime proof exists. Pinned scanner archives were hash-verified and staged outside the checkout; downloading/staging binaries is not positive execution or image acceptance.
+1. Docker availability is resolved. Native PostgreSQL/Redis/Celery migrations, queue/report and backup/restore checks now pass; all five tool binaries and selected kernel isolation probes now pass on actual Linux containers.
+2. The contained scanner fixture deliberately uses a synthetic capability API. Native durable authorization tests are separate. Verify the real authenticated API, persisted approvals/claims, worker leases and host broker together, including revocation/cancellation races and retry exhaustion with actual tools.
+3. Complete authenticated browser acceptance of all eight modules through persistence/API/PDF on the exact candidate images, and current-image OS/SBOM review. Bounded tool profiles remain partial coverage even after successful binary execution.
+4. Keep accepted runtime manifests absent/false until the remaining acceptance evidence exists. No production service was replaced. Existing six operational container identities/images/start times were verified unchanged; all new test containers/networks/volumes were cleaned by ownership label.
 
 ## Readiness
 
-The user-requested full eight-module platform is **not yet verified complete or production-ready**. Security and accuracy fixes are implemented and substantially regression-tested. Source changes are not running deployments. No operational database/history, services or images were replaced; no third-party or production vulnerability scans were run.
+The user-requested full eight-module platform is **not yet verified complete or production-ready**. Security and accuracy fixes are implemented and regression-tested; actual contained fixture/runtime and native storage acceptance now pass within the limits above. Source changes are not running deployments. No operational database/history, services or images were replaced; no third-party or production vulnerability scans were run.

@@ -35,7 +35,8 @@ def parse_web_output(tool, raw, domain, origin, observations):
                 for instance in instances:
                     if not isinstance(instance, dict) or instance.get("method") != "GET":
                         continue
-                    missing_csp.add(_url_path(instance.get("uri"), origin))
+                    uri = instance.get("uri")
+                    missing_csp.add(_url_path(origin+"/" if uri == origin else uri, origin))
     elif tool == "nikto":
         try:
             sites = json.loads(text, object_pairs_hook=_unique_object, parse_constant=_constant)

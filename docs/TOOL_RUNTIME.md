@@ -1,8 +1,9 @@
 # Contained tool runtime — source candidate
 
-This integration is not activated or accepted. Docker Linux engine was unavailable
-during the 20 November source verification. No tool image was built or started,
-and no live target was scanned. Do not change accepted flags to imply otherwise.
+This integration is not activated or accepted. Docker runtime verification resumed
+on 20 November after the engine became available. See `DOCKER_VERIFICATION_2026-11-20.md`
+for actual image, native and contained fixture results. No production or external
+target was scanned. Runtime smoke evidence alone does not authorize activation.
 
 ## Implemented boundary
 
@@ -62,17 +63,27 @@ and Nikto 2.6.1 archives to HTTPS publisher sources and exact SHA256s.
 `D:/onus-remediation-scanner-staged`, outside Git. This establishes archive
 integrity and extraction only, not installed or successful scanner execution.
 
+The tool build consumes the raw hash-named archive cache, not mutable extracted
+Windows files. It verifies and extracts archives again inside Linux and rejects an
+empty Nikto entrypoint. The ZAP build uses `requirements-zap.lock` for an isolated
+hash-pinned Python client closure and selects only packaged baseline add-ons.
+`stage_acceptance_dependencies.py` stages those client wheels too. The ZAP process
+has a 16 MiB per-file workspace limit for library extraction within its existing
+256 MiB tmpfs; accepted report reads remain capped at 1 MiB.
+
 The tool image uses `backend/tool_runtime/Dockerfile`; a separate ZAP image uses
 `Dockerfile.zap`. Both require explicit reviewed base image inputs. Build the
 current application image first and label its dirty source snapshot accurately;
-do not label uncommitted source as an exact clean HEAD build.
+do not label uncommitted source as an exact clean HEAD build. A bare `sha256:...`
+is not a valid Dockerfile FROM reference in this builder; use a reviewed local
+tag (verify its resolved ID before/after), or a full repository@sha256 reference.
 
-Example future preparation commands (not executed here):
+Preparation commands (choose reviewed local tags and record their resolved image IDs):
 
 ```powershell
 python scripts/stage_scanner_tools.py D:/onus-tool-staging
-docker build --build-context scanner_archives=D:/onus-tool-staging --build-arg ONUS_APP_IMAGE=sha256:<reviewed-app-image> -f backend/tool_runtime/Dockerfile -t onus-contained-tools:review .
-docker build --build-arg ONUS_ZAP_IMAGE=<reviewed-zap-reference-by-digest> -f backend/tool_runtime/Dockerfile.zap -t onus-contained-zap:review .
+docker build --build-context scanner_archives=D:/onus-tool-staging-archives --build-arg ONUS_APP_IMAGE=<reviewed-local-app-tag> -f backend/tool_runtime/Dockerfile -t onus-contained-tools:review .
+docker build --build-context dependency_archives=D:/onus-dependency-archives --build-arg ONUS_APP_IMAGE=<reviewed-local-app-tag> --build-arg ONUS_ZAP_IMAGE=<reviewed-zap-reference-by-digest> -f backend/tool_runtime/Dockerfile.zap -t onus-contained-zap:review .
 ```
 
 ## Configuration after acceptance

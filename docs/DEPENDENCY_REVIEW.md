@@ -65,3 +65,7 @@ was unavailable, so current-image PostgreSQL migration, queue, report and restor
 acceptance remains unrun. Native tests now create real application approval and
 original domain claim records and include expiry/revocation revalidation checks;
 their collection does not establish that those native checks passed.
+
+## Docker follow-up, 20 November 2026
+
+The earlier Docker-unavailable statement above is historical. Actual Linux backend/QA/frontend/tool/ZAP builds and native migration/queue/report/restore tests have now run; see `DOCKER_VERIFICATION_2026-11-20.md`. `backend/tool_runtime/requirements-zap.lock` adds an isolated eight-package baseline client closure (six pins shared with the runtime lock, plus six 1.17.0 and zaproxy 0.6.0). All eight wheels installed with SHA256 verification, the build-time imports succeeded, and exact-version PyPI metadata audit reported zero advisories. CI advisory checks and archive staging include this lock. This does not establish an OS image advisory/SBOM clearance.

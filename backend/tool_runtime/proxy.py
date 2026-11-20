@@ -52,7 +52,10 @@ def handler_for(context):
         def forward(self):
             self.connection.settimeout(10)
             if (self.command != "GET" or self.path not in context.allowed_paths
-                    or self.headers.get_all("Host", []) != ["127.0.0.1:8080"]
+                    # Nikto omits the non-default port in its Host header. The
+                    # header never selects the upstream: only this job's bound
+                    # target is used, on the fixed loopback-to-Unix transport.
+                    or self.headers.get_all("Host", []) not in (["127.0.0.1:8080"], ["127.0.0.1"])
                     or self.headers.get_all("Content-Length", []) not in ([], ["0"])
                     or self.headers.get("Transfer-Encoding")):
                 return self.reply(403)

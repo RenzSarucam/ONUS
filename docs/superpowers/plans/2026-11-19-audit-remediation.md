@@ -78,3 +78,7 @@ Files: TLS, technology, bounded Recon/OWASP, module metadata and tests.
 ## Final source verification ? 20 November 2026
 
 See `docs/REMEDIATION_STATUS.md` for 622 passed backend tests, 9 explicit skips, 32 passing subtests, 20 frontend tests, current-source typecheck/build, built internal-route smoke, offline migration SQL and three Compose configuration checks. The PDF line remains unchecked because full visual acceptance is not established here; automated long-evidence PDF geometry/content checks pass in the full suite. Runtime/image/native acceptance remains blocked by the unavailable Docker Linux engine. No accepted tool manifest or operational deployment was created.
+
+## Docker follow-up - 20 November 2026
+
+Engine availability resolved. Actual current native eight tests and 9-table/3-report restore pass, frontend image/runtime smoke passes, Linux suite613 passes/20 explicit skips/32 subtests, host suite625 passes/9 skips/32 subtests, five binary contained-fixture runs and selected kernel/proxy/resource/cleanup probes pass. Source fixes and exact IDs are in `docs/DOCKER_VERIFICATION_2026-11-20.md`. Activation and full authenticated eight-module API/queue/broker/browser/report acceptance remain unchecked; synthetic fixture permit responses do not establish real integrated authorization.

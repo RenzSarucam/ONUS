@@ -34,19 +34,22 @@ def invocation(tool):
             "-crawl-duration", "15s", "-disable-update-check"], 20, None, {0})
     if tool == "nikto":
         return (["perl", "/opt/onus/nikto/program/nikto.pl", "-h", ORIGIN, "-maxtime", "25s",
-            "-timeout", "3", "-Pause", "0.25", "-Tuning", "23", "-nointeractive",
-            "-config", "/opt/onus/nikto/program/nikto.conf", "-Format", "json", "-output", "/tmp/nikto.json"],
+            "-timeout", "3", "-Pause", "0.25", "-Tuning", "23", "-nointeractive", "-nocheck",
+            "-config", "/opt/onus/nikto/program/nikto.conf.default", "-Format", "json", "-output", "/tmp/nikto.json"],
             30, "/tmp/nikto.json", {0})
     if tool == "zap":
         return (["python", "/zap/zap-baseline.py", "-t", ORIGIN, "-m", "1", "-T", "2", "-I",
-            "-J", "/tmp/zap.json", "-z", "-silent -dir /tmp/zap -config autoupdate.checkOnStart=false -config autoupdate.installAddonUpdates=false"],
-            100, "/tmp/zap.json", {0, 1, 2})
+            "-J", "zap.json", "-z", "-silent -dir /tmp/zap -config autoupdate.checkOnStart=false -config autoupdate.installAddonUpdates=false"],
+            100, "/zap/wrk/zap.json", {0, 1, 2})
     raise ValueError("Unsupported fixed scanner")
 
 
-def _limits():
+def _limits(tool):
     import resource
-    resource.setrlimit(resource.RLIMIT_FSIZE, (LIMIT, LIMIT))
+    # ZAP expands packaged networking/database libraries before scanning. Its
+    # private tmpfs still bounds total disk; accepted reports remain capped at LIMIT.
+    file_limit = 16*LIMIT if tool == "zap" else LIMIT
+    resource.setrlimit(resource.RLIMIT_FSIZE, (file_limit, file_limit))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
 
@@ -66,7 +69,7 @@ def run(tool):
     argv, timeout, report, accepted_codes = invocation(tool)
     if os.name != "posix":
         raise RuntimeError("Scanner runtime requires Linux isolation")
-    _limits()
+    _limits(tool)
     server = start()
     try:
         if tool == "ffuf":
@@ -78,7 +81,8 @@ def run(tool):
             finally:
                 connection.close()
         environment = {"PATH": "/opt/onus/bin:/usr/local/bin:/usr/bin:/bin", "HOME": "/tmp",
-                       "LANG": "C.UTF-8", "PYTHONPATH": "/app/backend", "ZAP_HOME": "/tmp/zap"}
+                       "LANG": "C.UTF-8", "PYTHONPATH": "/app/backend:/opt/onus-zap-deps" if tool == "zap" else "/app/backend",
+                       "ZAP_HOME": "/tmp/zap"}
         with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
             process = subprocess.Popen(argv, cwd="/tmp", env=environment, stdout=output, stderr=errors,
                                        start_new_session=True)
