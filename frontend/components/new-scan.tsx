@@ -266,7 +266,7 @@ export function NewScan() {
           <div className="mb-4 mt-1 grid grid-cols-2 gap-2.5">
             {([
               ['quick', 'Quick Assessment', 'Security headers on the approved host.'],
-              ['full', 'Full VAPT Scan', 'Eight registered modules. Current local coverage is limited to headers.'],
+              ['full', 'Full VAPT Scan', 'Authorizes active checks across the selected host and port. Eight modules are selected; unavailable collectors remain skipped.'],
             ] as const).map(([m, title, desc]) => (
               <button
                 key={m}

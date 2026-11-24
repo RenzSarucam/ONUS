@@ -1,11 +1,13 @@
 """Derive technology findings from one authorized Headers observation."""
 import json
 import os
-from analysis.offline_capture import analyze
+from analysis.offline_capture import analyze, analyze_product_headers
 from tasks.base_task import build_module_result
 
 
 def enabled(domain, mode="quick"):
+    if getattr(mode, 'target', None) is not None:
+        return mode.target.host == domain
     return (os.environ.get("ONUS_SHARED_TECH") == "1" and mode in ("quick", "full") and
             ((domain != "juiceshop.test" and os.environ.get("ONUS_APPROVED_HTTP") == "1") or
              (domain == "juiceshop.test" and (mode == "quick" or os.environ.get("ONUS_LAB_FULL") == "1"))))
@@ -23,9 +25,12 @@ def derive(parent, scan_id, domain):
         if observation.get("scan_id") != scan_id or observation.get("domain") != domain:
             raise PermissionError("Observation job mismatch")
         capture = {"host": domain, "observed_at": observation["observed_at"], "headers": observation["headers"]}
-        result = analyze(json.dumps(capture).encode(), domain, None, mode=mode)
+        if getattr(mode, 'target', None) is not None:
+            findings = analyze_product_headers(observation['headers'], domain)
+        else:
+            result = analyze(json.dumps(capture).encode(), domain, None, mode=mode)
+            findings = result["module_results"][0]["findings"]
         _authorized_mode(scan_id, domain, "tech_fingerprint", None)
-        findings = result["module_results"][0]["findings"]
         for finding in findings:
             finding.update(tool="shared_guarded_http", source="live_http_response",
                            scan_id=scan_id, observed_at=observation["observed_at"])

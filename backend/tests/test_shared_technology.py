@@ -54,6 +54,14 @@ def test_retry_replaces_both_shared_modules():
     assert [r["status"] for r in merged]==["success","success","skipped"]
 
 
+def test_headers_wrapper_keeps_result_when_confirmation_revoked_after_dispatch(monkeypatch):
+    from tasks.headers import run_headers
+    monkeypatch.setattr('tasks.headers.update_module_status', lambda *a, **kw: None)
+    monkeypatch.setattr('tasks.dispatch.dispatch_scan', lambda *a: {'module':'headers','status':'success','findings':[]})
+    monkeypatch.setattr('tasks.dispatch._authorized_mode', lambda *a: (_ for _ in ()).throw(PermissionError('revoked')))
+    assert run_headers.run('job', 'fixture.example')['status'] == 'success'
+
+
 def test_cancellation_after_interpretation_discards_results(approved_test_targets,monkeypatch):
     import target_policy
     target_policy.TARGET_FILE.write_text('{"targets":[{"host":"juiceshop.test","modes":["quick"]}]}')

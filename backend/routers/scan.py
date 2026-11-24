@@ -433,7 +433,8 @@ def get_scan_modules():
         requires_domain_verification=not local_confirmation and (settings.REQUIRE_AUTH or settings.REQUIRE_DOMAIN_VERIFICATION),
         allows_lan_targets=local_confirmation,
         modules=[
-        {**module, "execution_available": module_execution_available(module["id"]) and (not local_confirmation or module['id'] == 'headers')}
+        {**module, "execution_available": (module_execution_available(module["id"]) and not local_confirmation) or
+         (local_confirmation and module['id'] in ('headers', 'tech_fingerprint'))}
         for module in SCAN_MODULES
     ])
 

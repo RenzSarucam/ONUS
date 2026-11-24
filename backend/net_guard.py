@@ -262,7 +262,7 @@ def checked_origin(url):
     if scope is not None and scope[3] is not None:
         from scan_target import target_allows_url
         require_transport_scope(host)
-        if not target_allows_url(scope[3], url):
+        if not target_allows_url(scope[3], url, mode=scope[1]):
             raise SsrfBlocked('Destination outside confirmed URL scope')
         return parsed.scheme, host, parsed.port or (443 if parsed.scheme == 'https' else 80)
     if parsed.scheme == "http" and (host != "juiceshop.test" or os.getenv("ONUS_LOCAL_LAB_JUICESHOP") != "1"):

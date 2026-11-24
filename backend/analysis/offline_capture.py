@@ -37,6 +37,32 @@ def _time(value):
     return instant
 
 
+def analyze_product_headers(headers, host):
+    """Interpret bounded response headers without deciding scan authorization."""
+    if not isinstance(headers, dict) or len(headers) > 64:
+        raise ValueError("Expected at most 64 header fields")
+    seen, findings = set(), []
+    for name, value in headers.items():
+        key = name.lower()
+        if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name) or key in seen:
+            raise ValueError("Invalid or ambiguous header name")
+        if not isinstance(value, str) or len(value) > 1024 or re.search(r"[\x00-\x08\x0a-\x1f\x7f]", value):
+            raise ValueError("Invalid or ambiguous header")
+        seen.add(key)
+        if key not in _PRODUCTS:
+            continue
+        product = re.match(r"^([a-z0-9.]+)(?:/|\s|$)", value.strip(), re.I)
+        label = _PRODUCTS[key].get(product[1].lower()) if product else None
+        if label:
+            findings.append({"module": "tech_fingerprint", "tool": "offline_capture",
+                             "type": "advertised_" + key.replace("-", "_"),
+                             "title": f"{label} advertised by response header",
+                             "evidence": f"Supplied capture: {key}: {label}", "target": host,
+                             "severity": "Informational", "found_by": ["tech_fingerprint"],
+                             "confidence": "unverified"})
+    return findings
+
+
 def analyze(raw, host, registry, *, mode="quick"):
     if not isinstance(raw, bytes) or len(raw) > MAX_BYTES:
         raise ValueError("Capture exceeds the input limit")
@@ -80,24 +106,7 @@ def analyze(raw, host, registry, *, mode="quick"):
         results.append({"module": "ssl_tls", "status": "success", "findings": findings})
 
     if "headers" in capture:
-        headers = capture["headers"]
-        if not isinstance(headers, dict) or len(headers) > 64:
-            raise ValueError("Expected at most 64 header fields")
-        seen, findings = set(), []
-        for name, value in headers.items():
-            key = name.lower()
-            if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name) or key in seen:
-                raise ValueError("Invalid or ambiguous header name")
-            if not isinstance(value, str) or len(value) > 1024 or re.search(r"[\x00-\x08\x0a-\x1f\x7f]", value):
-                raise ValueError("Invalid or ambiguous header")
-            seen.add(key)
-            if key not in _PRODUCTS:
-                continue
-            product = re.match(r"^([a-z0-9.]+)(?:/|\s|$)", value.strip(), re.I)
-            label = _PRODUCTS[key].get(product[1].lower()) if product else None
-            if label:
-                findings.append(finding("tech_fingerprint", "advertised_" + key.replace("-", "_"),
-                                        f"{label} advertised by response header", f"{key}: {label}", "Informational"))
+        findings = analyze_product_headers(capture["headers"], host)
         results.append({"module": "tech_fingerprint", "status": "success", "findings": findings})
 
     if not can_start_scan(host, mode, registry=registry):

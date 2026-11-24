@@ -144,7 +144,9 @@ def test_dispatched_headers_uses_persisted_url_and_cancel_stops_execution(local,
         response._content, response._content_consumed = b'', True
         return response
     monkeypatch.setattr('net_guard.guarded_get', get)
-    assert dispatch_scan('headers', scan_id, host)['status'] == 'success'
+    first = dispatch_scan('headers', scan_id, host)
+    assert first['status'] == 'success'
+    assert first['http_observation']['domain'] == host
     assert observed == ['http://192.168.1.20:8080/App/']
     assert dispatch_scan('ssl_tls', scan_id, host)['status'] == 'skipped'
     scan.status = 'cancelled'
@@ -170,14 +172,15 @@ def test_stale_displayed_policy_is_not_silently_changed(local):
     assert local.client.post('/api/scan', json=body).status_code == 409
 
 
-def test_unsupported_shared_technology_remains_skipped_in_task_wrapper(local, monkeypatch):
+def test_confirmed_headers_derives_technology_without_second_request(local, monkeypatch):
     from sqlalchemy.orm import Session
     from tasks.headers import run_headers
     scan = confirmed_scan(local)
     monkeypatch.setattr('database.SessionLocal', lambda: Session(local.db.bind))
-    monkeypatch.setenv('ONUS_SHARED_TECH','1')
-    monkeypatch.setenv('ONUS_APPROVED_HTTP','1')
     monkeypatch.setattr('tasks.headers.update_module_status', lambda *a, **kw: None)
-    monkeypatch.setattr('tasks.dispatch.dispatch_scan', lambda *a: {'module':'headers','status':'success','findings':[]})
+    monkeypatch.setattr('tasks.dispatch.dispatch_scan', lambda *a: {'module':'headers','status':'success','findings':[],
+        'http_observation': {'scan_id': scan.id, 'domain': scan.domain,
+            'observed_at': '2026-11-24T00:00:00Z', 'headers': {'Server': 'Caddy'}}})
     result = run_headers.run(scan.id, scan.domain)
-    assert result['shared_technology']['status'] == 'skipped'
+    assert result['shared_technology']['status'] == 'success'
+    assert result['shared_technology']['request_count'] == 0

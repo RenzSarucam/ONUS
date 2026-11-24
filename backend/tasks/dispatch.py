@@ -103,7 +103,7 @@ def _authorized_mode(scan_id, domain, module, auth):
         if module not in module_ids_for_mode(scan.scan_type):
             raise PermissionError("Module outside approved scope")
         if getattr(scan, 'authorization_policy', None) == 'operator_confirmation':
-            if module != 'headers':
+            if module not in ('headers', 'tech_fingerprint'):
                 raise ExecutionUnavailable('This collector has not demonstrated exact URL scope for operator-confirmed jobs')
             from scan_target import parse_scan_target
             return ConfirmedMode(scan.scan_type, parse_scan_target(scan.target_url))

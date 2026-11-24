@@ -61,11 +61,11 @@ def parse_scan_target(value: str) -> ScanTarget:
     return ScanTarget(url, host, parsed.scheme, port, urlsplit(url).path)
 
 
-def target_allows_url(target: ScanTarget, candidate: str) -> bool:
+def target_allows_url(target: ScanTarget, candidate: str, *, mode: str = 'quick') -> bool:
     try:
         other = parse_scan_target(candidate)
         return ((target.scheme, target.host, target.port) == (other.scheme, other.host, other.port)
-                and (other.path == target.path or other.path.startswith(target.path.rstrip('/') + '/'))
-                and urlsplit(target.url).query == urlsplit(other.url).query)
+                and (mode == 'full' or ((other.path == target.path or other.path.startswith(target.path.rstrip('/') + '/'))
+                and urlsplit(target.url).query == urlsplit(other.url).query)))
     except (ValueError, UnicodeError):
         return False
