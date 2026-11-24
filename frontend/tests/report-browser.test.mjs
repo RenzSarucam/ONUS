@@ -77,6 +77,10 @@ function scanResponder(applications, extra=()=>undefined) {return async (pathnam
  if(pathname==='/api/applications')return {applications}
  return {}
 }}
+test('local confirmation does not offer application registration',async()=>{
+ const {context,page}=await fixture('/applications',scanResponder([],pathname=>pathname==='/api/scan/modules'?{modules:assessmentModules,authorization_policy:'operator_confirmation',requires_developer_approval:false,requires_operator_confirmation:true,requires_domain_verification:false,allows_lan_targets:true}:undefined))
+ try {await page.getByRole('link',{name:'Start a new scan'}).waitFor();assert.equal(await page.getByRole('button',{name:'Register application'}).count(),0);assert.equal(await page.getByLabel('Developer contact').count(),0)}finally{await context.close()}
+})
 async function prepareScan(page) {await page.getByLabel('Target domain or URL').fill('fixture.example');await page.getByRole('checkbox',{name:'I confirm I am authorized to perform security testing on this domain'}).check()}
 
 test('applications register, record retained authorization, and revoke through real API client',async()=>{

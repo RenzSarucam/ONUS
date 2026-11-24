@@ -14,11 +14,12 @@ export function Applications() {
   const [error, setError] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [message, setMessage] = useState('')
+  const [managedApprovals, setManagedApprovals] = useState<boolean | null>(null)
   async function refresh() {
     setError('')
     try {
       setApplications(await getApplications()); setLoaded(true)
-      try { setModules((await getScanCapabilities()).modules) }
+      try { const caps = await getScanCapabilities(); setManagedApprovals(caps.requires_developer_approval === true); setModules(caps.modules) }
       catch { setModules([]); throw new Error('Unable to load assessment modules. Retry before recording approval.') }
     }
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to load applications') }
@@ -46,6 +47,16 @@ export function Applications() {
       modules: data.getAll('modules').map(String), starts_at: new Date(String(data.get('starts_at'))).toISOString(), expires_at: new Date(String(data.get('expires_at'))).toISOString(),
     }); form.reset() })
   }
+  if (managedApprovals === null) return <main className="approval-workspace mx-auto max-w-3xl space-y-6 p-6">
+    <h1 className="text-3xl font-semibold">Applications and approvals</h1>
+    {error ? <p role="alert">{error} <button type="button" onClick={refresh}>Retry loading applications</button></p> : <p>Loading requirements…</p>}
+  </main>
+  if (!managedApprovals) return <main className="approval-workspace mx-auto max-w-3xl space-y-6 p-6">
+    <h1 className="text-3xl font-semibold">New assessment</h1>
+    {error && <p role="alert">{error} <button type="button" onClick={refresh}>Retry loading requirements</button></p>}
+    <p>Confirm your target and start an assessment from the scan form.</p>
+    <Link href="/scan/new" className="underline">Start a new scan</Link>
+  </main>
   return <main className="approval-workspace mx-auto max-w-3xl space-y-6 p-6">
     <h1 className="text-3xl font-semibold">Applications and approvals</h1>
     <p>Record the developer authorization you independently retained. This is an operator attestation; ONUS does not verify a developer signature or receive the authorization document.</p>
