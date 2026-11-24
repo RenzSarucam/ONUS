@@ -10,14 +10,16 @@ target was scanned. Runtime smoke evidence alone does not authorize activation.
 
 On 24 November, current-source images at commit `6aa29cf` passed the disposable
 fixture harness: Nuclei (1 request), FFUF (7), Nikto (6), Katana (2), and ZAP
-(4) all executed successfully. The kernel probe and label-checked cleanup
-passed. API, scanner and ZAP image IDs were
+(4) all executed successfully. A separate Nuclei request reached the
+operator-confirmed `http://juiceshop.test:8088/App/` origin through the proxy,
+with one corroborated response and finding. The kernel probe and label-checked
+cleanup passed. API, scanner and ZAP image IDs were
 `sha256:1296a4839f3d028844dc840f197784ac04578f96d4fc57696f8b94a5e92dbdc8`,
 `sha256:f3f6e268db44b431937c5f26f509df4e34577818080104ab7dc7bdc965f8e957`,
 and `sha256:516bd2a160e1e6a71194d6ca6dc587ec46d179c5e6eac3c099f17c6a28db0a4f`.
-The local synthetic evidence is in
-`D:/ONUS-publication/.tmp/runtime-evidence-6aa29cf/summary.json`
-(SHA256 `bae9041ec26bd910c07389e0a2409a48ecfcb07af3aba108bca571fd40a34b07`).
+The latest local synthetic evidence is in
+`D:/ONUS-publication/.tmp/runtime-evidence-port-6aa29cf/summary.json`
+(SHA256 `f57eecc92f1aa10b0834693ad37395ddd6c54fe06b7a11009fc9ac18cc36377f`).
 Its permission API is synthetic; signed database leases, real cancellation
 races, and browser-to-report operation still need disposable acceptance. The
 live worker has neither contained-tool flags nor a runtime manifest.

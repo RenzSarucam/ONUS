@@ -32,6 +32,7 @@ class Target(BaseHTTPRequestHandler):
   self.send_header('Content-Type','text/html');self.send_header('Content-Length',str(len(b)))
   self.send_header('Set-Cookie','fixture-secret=do-not-record');self.end_headers();self.wfile.write(b)
 threading.Thread(target=ThreadingHTTPServer(('0.0.0.0',8000),API).serve_forever,daemon=True).start()
+threading.Thread(target=ThreadingHTTPServer(('0.0.0.0',8088),Target).serve_forever,daemon=True).start()
 ThreadingHTTPServer(('0.0.0.0',80),Target).serve_forever()
 '''
 
@@ -190,6 +191,20 @@ def main():
             summary['tools'][tool]['seconds'] = round(time.monotonic()-started,2)
             (args.output/'summary.json').write_text(json.dumps(summary,indent=2))
             print(tool,summary['tools'][tool],flush=True)
+        confirmed = {'scan_id':str(uuid.uuid4()),'request_id':str(uuid.uuid4()),
+                     'domain':'juiceshop.test','target_url':'http://juiceshop.test:8088/App/',
+                     'module':'nuclei','deadline':time.time()+60,
+                     'runtime':{'image':args.tool_image,'zap_image':args.zap_image}}
+        requests.append(confirmed['request_id'])
+        raw, observations = broker.run_one_tool(config,confirmed,'c'*64,'nuclei')
+        from analysis.contained_tool_parsers import parse_nuclei
+        findings = parse_nuclei(raw,'juiceshop.test','http://127.0.0.1:8080',observations)
+        if len(observations) != 1 or observations[0]['path'] != '/' or len(findings) != 1:
+            raise AssertionError('Confirmed origin scanner evidence incomplete')
+        summary['confirmed_origin'] = {'target_url':confirmed['target_url'],
+                                       'request_count':len(observations),'finding_count':len(findings)}
+        (args.output/'summary.json').write_text(json.dumps(summary,indent=2))
+        print('confirmed-origin',summary['confirmed_origin'],flush=True)
         # Reuse production broker setup but substitute only the probe entrypoint.
         fixture_info=json.loads(original_docker('inspect',fixture).stdout)[0]
         addresses=[v['IPAddress'] for v in fixture_info['NetworkSettings']['Networks'].values()]
