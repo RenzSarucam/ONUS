@@ -11,7 +11,7 @@ COPY package.json package-lock.json ./
 COPY scripts/install-locked.mjs ./scripts/
 RUN --mount=type=bind,from=dependency_archives,target=/archives --mount=type=cache,target=/root/.npm \
     if [ "$REQUIRE_ACCEPTANCE_ARCHIVES" = 1 ]; then npm_config_cache=/root/.npm node scripts/install-locked.mjs /archives; \
-    else npm ci --maxsockets=3 --loglevel=http --prefer-offline --fetch-retries=5 --fetch-retry-mintimeout=10000 --fetch-retry-maxtimeout=120000 --fetch-timeout=300000 --no-audit --no-fund; fi
+    else npm ci --include=dev --maxsockets=3 --loglevel=http --prefer-offline --fetch-retries=5 --fetch-retry-mintimeout=10000 --fetch-retry-maxtimeout=120000 --fetch-timeout=300000 --no-audit --no-fund; fi
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 # next.config.mjs's rewrites() is evaluated ONCE at `next build` time and
