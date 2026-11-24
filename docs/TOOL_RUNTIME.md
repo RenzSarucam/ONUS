@@ -8,6 +8,20 @@ on 20 November after the engine became available. See `DOCKER_VERIFICATION_2026-
 for actual image, native and contained fixture results. No production or external
 target was scanned. Runtime smoke evidence alone does not authorize activation.
 
+On 24 November, current-source images at commit `6aa29cf` passed the disposable
+fixture harness: Nuclei (1 request), FFUF (7), Nikto (6), Katana (2), and ZAP
+(4) all executed successfully. The kernel probe and label-checked cleanup
+passed. API, scanner and ZAP image IDs were
+`sha256:1296a4839f3d028844dc840f197784ac04578f96d4fc57696f8b94a5e92dbdc8`,
+`sha256:f3f6e268db44b431937c5f26f509df4e34577818080104ab7dc7bdc965f8e957`,
+and `sha256:516bd2a160e1e6a71194d6ca6dc587ec46d179c5e6eac3c099f17c6a28db0a4f`.
+The local synthetic evidence is in
+`D:/ONUS-publication/.tmp/runtime-evidence-6aa29cf/summary.json`
+(SHA256 `bae9041ec26bd910c07389e0a2409a48ecfcb07af3aba108bca571fd40a34b07`).
+Its permission API is synthetic; signed database leases, real cancellation
+races, and browser-to-report operation still need disposable acceptance. The
+live worker has neither contained-tool flags nor a runtime manifest.
+
 ## Implemented boundary
 
 Celery enqueues an original-owner/approval/claim-bound database lease, then polls
