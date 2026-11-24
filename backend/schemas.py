@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field, field_validator, field_serializer
+from pydantic import BaseModel, Field, field_validator, field_serializer, model_validator
 from typing import Optional, Dict, List, Literal
 from datetime import datetime, timezone
 from uuid import UUID
@@ -107,6 +107,23 @@ def normalize_domain(v: str) -> str:
 
 class ScanRequest(BaseModel):
     domain: str
+    authorization_policy: Optional[Literal['managed', 'operator_confirmation']] = None
+    target_url: Optional[str] = None
+
+    @model_validator(mode='before')
+    @classmethod
+    def capture_target(cls, data):
+        from config import settings
+        from scan_target import parse_scan_target
+        from target_policy import validate_operator_host
+        data = dict(data)
+        data['target_url'] = None
+        if settings.SCAN_AUTHORIZATION_POLICY == 'operator_confirmation' and isinstance(data.get('domain'), str):
+            target = parse_scan_target(data['domain'])
+            validate_operator_host(target.host)
+            data['target_url'] = target.url
+            data['domain'] = target.host
+        return data
     approval_id: Optional[UUID] = None
     # NOTE: authorization is enforced in routers/scan.py so an unauthorized
     # request returns HTTP 403 (per Section 4.1) rather than a 422 schema error.
@@ -130,6 +147,11 @@ class ScanRequest(BaseModel):
     @field_validator("domain")
     @classmethod
     def validate_domain(cls, v: str) -> str:
+        from config import settings
+        if settings.SCAN_AUTHORIZATION_POLICY == 'operator_confirmation':
+            from target_policy import validate_operator_host
+            validate_operator_host(v)
+            return v
         return normalize_domain(v)
 
 
@@ -306,6 +328,11 @@ class ScanModuleInfo(BaseModel):
 
 
 class ScanModulesResponse(BaseModel):
+    authorization_policy: Literal['managed', 'operator_confirmation'] = 'managed'
+    requires_operator_confirmation: bool = True
+    requires_developer_approval: bool = True
+    requires_domain_verification: bool = True
+    allows_lan_targets: bool = False
     credentialed_scans_available: bool = False
     modules: List[ScanModuleInfo]
 

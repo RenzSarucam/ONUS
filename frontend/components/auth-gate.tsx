@@ -100,7 +100,7 @@ function AuthErrorScreen() {
       </p>
       <button
         onClick={() => window.location.reload()}
-        className="press mt-2 rounded-[6px] border-2 border-border bg-lime px-4 py-2 text-[12px] font-bold text-ink"
+        className="press mt-2 rounded-[6px] border-2 border-border bg-lime px-4 py-2 text-[12px] font-bold text-on-accent"
         style={{ boxShadow: 'var(--shadow-hard)' }}
       >
         Retry

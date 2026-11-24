@@ -119,7 +119,7 @@ export function DecisionModal({
             className={cn(
               'flex items-center justify-center gap-2 rounded-md px-4 py-2.5 text-[13px] font-semibold transition-colors',
               canRetry && !busy
-                ? 'bg-accent text-white hover:bg-accent/90'
+                ? 'bg-accent text-on-accent hover:bg-accent/90'
                 : 'cursor-not-allowed bg-raised-2 text-ink-faint',
             )}
           >

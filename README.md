@@ -1,5 +1,25 @@
 # ONUS local review candidate
 
+Operator-confirmed scanning is available for an owner's local installation with
+`SCAN_AUTHORIZATION_POLICY=operator_confirmation` on the API and worker. Verified
+operator login and a fresh authorization checkbox remain required. The form
+obtains its requirements from `/api/scan/modules`; this mode needs no application
+registration, developer-approval selection, or domain challenge. Public defaults
+remain `managed`.
+
+Each local submission retains the operator, exact canonical HTTP(S) URL, selected
+modules, confirmation time, and a signature bound to that scan ID. URL scheme,
+port, path and query survive submission and worker execution. Intentional LAN
+access requires the exact RFC1918 IPv4 literal; hostname confirmations do not
+grant access to private DNS answers. Loopback, metadata/link-local, multicast and
+other forbidden destinations remain blocked. Network reachability still depends
+on the contained deployment.
+
+Only Headers currently demonstrates exact URL execution for local confirmations.
+Other selected modules are explicitly skipped until their transport support is
+demonstrated. This policy change does not establish eight working integrations.
+See [operator-confirmation verification](docs/operator-confirmed-scanning-verification.md).
+
 ## Remediation source, 20 November 2026
 
 Security, report accuracy, durable developer approval and frontend fixes are being

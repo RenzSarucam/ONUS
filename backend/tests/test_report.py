@@ -216,27 +216,27 @@ class TestRiskBadge:
 
     def test_risk_70_plus_is_red(self):
         html = self._get_html(70)
-        assert '#ff2d4a' in html
+        assert '#b4233a' in html
 
     def test_risk_40_to_69_is_amber(self):
         html = self._get_html(40)
-        assert '#f5a623' in html
+        assert '#946000' in html
 
     def test_risk_below_40_is_green(self):
         html = self._get_html(39)
-        assert '#26e0f5' in html
+        assert '#087f96' in html
 
     def test_risk_exactly_40_is_amber_not_green(self):
         html = self._get_html(40)
-        assert '#f5a623' in html
+        assert '#946000' in html
         # The risk ring inline style must use amber, not the low-risk cyan.
         import re
         ring_style = re.search(
             r'class="risk-ring"\s+style="([^"]+)"', html)
         assert ring_style, "risk-ring style attribute not found"
-        assert '#f5a623' in ring_style.group(1), \
-            f"Expected amber #f5a623 at risk=40, got {ring_style.group(1)}"
-        assert '#26e0f5' not in ring_style.group(1), \
+        assert '#946000' in ring_style.group(1), \
+            f"Expected amber #946000 at risk=40, got {ring_style.group(1)}"
+        assert '#087f96' not in ring_style.group(1), \
             "Low-risk cyan must not appear on an elevated-risk ring"
 
 

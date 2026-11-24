@@ -42,26 +42,53 @@ function isBlockedIpv6(v: string): boolean {
 
 export function normalizeTargetInput(v: string): string {
   const input = v.trim()
-  if (!input) return ''
+  if (!input || /[\x00-\x1f\x7f\\#]/.test(v) || input.length > 4096) return ''
 
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(input) &&
       !/^https?:\/\//i.test(input)) return ''
 
   try {
-    const url = new URL(
-      /^https?:\/\//i.test(input) ? input : `https://${input}`
-    )
+    const raw = /^https?:\/\//i.test(input) ? input : `https://${input}`
+    const parts = raw.match(/^https?:\/\/([^/?#]+)([^?#]*)(\?[^#]*)?$/i)
+    if (!parts) return ''
+    let path = parts[2] || '/'
+    for (let i = 0; i < 8; i++) {
+      if (/%(?![0-9a-f]{2})|%2f|%5c/i.test(path) || path.split('/').some(p => p === '.' || p === '..') || /[\\\x00-\x1f]/.test(path) || path.includes('//')) return ''
+      const decoded = decodeURIComponent(path)
+      if (decoded === path) break
+      if (i === 7) return ''
+      path = decoded
+    }
+    const url = new URL(raw)
 
     if (url.username || url.password) return ''
 
-    return url.hostname.toLowerCase().replace(/\.$/, '')
+    const host = url.hostname.toLowerCase().replace(/\.$/, '')
+    const explicitPort = parts[1].match(/:(\d+)$/)?.[1]
+    if ((explicitPort !== undefined && Number(explicitPort) === 0) || parts[1].endsWith(':')) return ''
+    const wireEncoding = (part: string) => part.replace(/%[0-9a-f]{2}/gi, escaped => {
+      const character = String.fromCharCode(parseInt(escaped.slice(1), 16))
+      return /[A-Za-z0-9\-._~]/.test(character) ? character : escaped.toUpperCase()
+    })
+    return `${url.protocol}//${host}${explicitPort ? `:${Number(explicitPort)}` : ''}${wireEncoding(url.pathname || '/')}${wireEncoding(url.search)}`
   } catch {
     return ''
   }
 }
 
-export function isValidTarget(v: string): boolean {
-  const t = normalizeTargetInput(v)
+export function targetHost(v: string): string {
+  const url = normalizeTargetInput(v)
+  return url ? new URL(url).hostname : ''
+}
+
+export function isValidTarget(v: string, allowsLan = false): boolean {
+  const t = targetHost(v)
+  if (allowsLan && t && t !== 'localhost' && !t.endsWith('.localhost') && !isBlockedIpv6(t)) {
+    if (DOMAIN_RE.test(t)) return true
+    const octets = t.split('.').map(Number)
+    if (octets.length === 4 && octets.every(n => Number.isInteger(n) && n >= 0 && n <= 255) &&
+      (octets[0] === 10 || (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31) || (octets[0] === 192 && octets[1] === 168))) return true
+  }
   if (!t || isBlockedHostname(t) || isBlockedIpv6(t)) return false
   return DOMAIN_RE.test(t) || isPublicIpv4(t)
 }

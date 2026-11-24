@@ -46,6 +46,13 @@ def require_scan_scope(db, scan, domain, auth):
     if scan.credentialed:
         # Login and verifier clients do not yet share a verified transport boundary.
         raise PermissionError("Credentialed execution unavailable")
+    policy = getattr(scan, 'authorization_policy', None)
+    if policy == 'operator_confirmation':
+        from engagements import require_scan_authorization
+        require_scan_authorization(db, scan)
+        return
+    if policy not in (None, 'managed'):
+        raise PermissionError('Unknown scan authorization policy')
     if not can_start_scan(domain, mode, authenticated):
         raise PermissionError("Target outside approved scope")
     if domain == 'juiceshop.test' and (
@@ -61,20 +68,26 @@ def require_scan_scope(db, scan, domain, auth):
         pass
     else:
         raise PermissionError("IP literal targets are unavailable")
-    if settings.REQUIRE_AUTH:
+    if settings.REQUIRE_AUTH or policy == 'managed':
         from routers.verify import user_owns_domain
         owner = db.get(User, scan.user_id, populate_existing=True) if scan.user_id else None
         from security import operator_allowed
         if not owner or not owner.email_verified or not operator_allowed(owner.email):
             raise PermissionError("Verified owner required")
-        from engagements import require_scan_approval, require_original_claim
-        require_scan_approval(db, scan)
-        if mode == 'full':
-            require_original_claim(db, scan)
+        from engagements import require_scan_authorization
+        require_scan_authorization(db, scan)
 
 
 class ExecutionUnavailable(PermissionError):
     """A selected module requires a transport boundary unavailable on this worker."""
+
+
+class ConfirmedMode(str):
+    """Carry the revalidated URL alongside the backward-compatible mode value."""
+    def __new__(cls, mode, target):
+        result = super().__new__(cls, mode)
+        result.target = target
+        return result
 
 
 def _authorized_mode(scan_id, domain, module, auth):
@@ -89,6 +102,11 @@ def _authorized_mode(scan_id, domain, module, auth):
         require_scan_scope(db, scan, domain, auth)
         if module not in module_ids_for_mode(scan.scan_type):
             raise PermissionError("Module outside approved scope")
+        if getattr(scan, 'authorization_policy', None) == 'operator_confirmation':
+            if module != 'headers':
+                raise ExecutionUnavailable('This collector has not demonstrated exact URL scope for operator-confirmed jobs')
+            from scan_target import parse_scan_target
+            return ConfirmedMode(scan.scan_type, parse_scan_target(scan.target_url))
         if module in ("recon", "owasp"):
             from tasks.bounded_web import enabled
             if not enabled(domain, scan.scan_type):
@@ -126,6 +144,7 @@ def dispatch_scan(module: str, scan_id: str, domain: str, quick: bool = False) -
             raise ExecutionUnavailable("Technology execution consumes authorized Headers evidence only")
         auth = _get_auth(module, scan_id)
         mode = _authorized_mode(scan_id, domain, module, auth)
+        target = getattr(mode, 'target', None)
         quick = mode == 'quick'
         if not module_execution_available(module):
             raise ExecutionUnavailable("Execution unavailable")
@@ -133,12 +152,12 @@ def dispatch_scan(module: str, scan_id: str, domain: str, quick: bool = False) -
         if module == "ssl_tls":
             from tasks.tls_collector import destination
             destination(domain)
-        else:
+        elif target is None:
             assert_public_host(domain)
         if module in ("nuclei", "enumeration", "webscan"):
             from tasks.contained_tool import collect
             return collect(module, scan_id, domain)
-        with scan_transport_scope(domain, mode, lambda: _authorized_mode(scan_id, domain, module, auth) == mode):
+        with scan_transport_scope(domain, mode, lambda: _authorized_mode(scan_id, domain, module, auth) == mode, target=target):
             return _pure_fn(module)(scan_id, domain, auth)
     except ExecutionUnavailable as exc:
         return build_module_result(module, [], {}, status="skipped", error=str(exc))

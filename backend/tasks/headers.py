@@ -195,8 +195,7 @@ def _check_redirect_chain(resp, domain: str) -> List[dict]:
 # ---------------------------------------------------------------------------
 
 def _run_headers(scan_id: str, domain: str, observation=None) -> List[dict]:
-    scheme = "http" if domain == "juiceshop.test" else "https"
-    resp = net_guard.guarded_get(f"{scheme}://{domain}", **_REQUEST_KWARGS)
+    resp = net_guard.guarded_get(net_guard.scoped_target_url(domain), **_REQUEST_KWARGS)
     try:
         if not 200 <= resp.status_code < 300:
             raise requests.HTTPError(f"Origin returned HTTP {resp.status_code}")

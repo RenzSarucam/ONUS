@@ -59,6 +59,10 @@ def _locked(db, scan_id):
 
 
 def _authorize(db, scan, module, domain=None, lease=None):
+    # These tools still consume host-root scopes. They cannot inherit broader
+    # permissions from a confirmation for a URL/path they do not preserve.
+    if getattr(scan, 'authorization_policy', None) == 'operator_confirmation':
+        _refuse()
     if (scan.status != "running" or not scan.user_id
             or not enabled(module, scan.domain, scan.scan_type)
             or (domain is not None and scan.domain != domain)

@@ -9,8 +9,8 @@ export const metadata: Metadata = {
 }
 
 export const viewport: Viewport = {
-  colorScheme: 'light',
-  themeColor: '#f6f3ec',
+  colorScheme: 'dark',
+  themeColor: '#080f1d',
   width: 'device-width',
   initialScale: 1,
   // Extend under the notch / Dynamic Island so full-bleed canvases fill the

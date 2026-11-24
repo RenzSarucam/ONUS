@@ -48,6 +48,7 @@ zap-sessions/
 *-results.json
 secrets/
 patches/
+scratchpad/
 **/*.dump
 **/.pgpass
 **/*.pgpass

@@ -23,15 +23,15 @@ import {
   type AuthConfigWire,
   type ScanMode,
   type ScanModuleInfo,
+  type ScanCapabilities,
 } from '@/lib/api'
 import { cn } from '@/lib/format'
 import { trackEvent } from '@/lib/analytics'
 import { MagneticButton, ModuleIcon, Panel, Spinner } from './ui'
 import { TargetClearance } from './target-clearance'
 import { HostingNotice } from './hosting-notice'
-import { Plate } from './decor'
 
-import { isValidTarget, normalizeTargetInput } from '@/lib/scan-target'
+import { isValidTarget, normalizeTargetInput, targetHost } from '@/lib/scan-target'
 
 type LoginType = 'auto' | 'form' | 'json'
 
@@ -47,6 +47,7 @@ export function NewScan() {
     catch (e) { setApprovalError(e instanceof Error ? e.message : 'Unable to load approvals') }
   }
   const [modules, setModules] = useState<ScanModuleInfo[]>([])
+  const [capabilities, setCapabilities] = useState<ScanCapabilities | null>(null)
   const [domain, setDomain] = useState('')
   const [authorized, setAuthorized] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -73,29 +74,46 @@ export function NewScan() {
   useEffect(() => {
     getScanCapabilities()
       .then((caps) => {
+        if (!['managed', 'operator_confirmation'].includes(caps.authorization_policy) ||
+            ![caps.requires_operator_confirmation, caps.requires_developer_approval, caps.requires_domain_verification, caps.allows_lan_targets].every(value => typeof value === 'boolean') ||
+            !Array.isArray(caps.modules)) throw new Error('Incomplete authorization requirements')
+        setCapabilities(caps)
         setModules(caps.modules ?? [])
         setCredentialsAvailable(caps.credentialed_scans_available === true)
+        if (caps.requires_developer_approval) void loadApprovals()
       })
-      .catch(() => setModules([]))
+      .catch(() => { setCapabilities(null); setModules([]); setSubmitError('Scan requirements unavailable. Reload to try again.') })
     getAuthProviders()
       .then((p) => {
         setHosted(p.require_auth)
-        if (p.require_auth) void loadApprovals()
       })
       .catch(() => { setHosted(null); setSubmitError('Authentication service unavailable. Reload to try again.') })
   }, [])
 
   const domainTouched = domain.trim().length > 0
-  const domainValid = isValidTarget(domain)
-  const labTarget = normalizeTargetInput(domain) === 'juiceshop.test'
+  const localConfirmation = capabilities?.authorization_policy === 'operator_confirmation'
+  const requiresApproval = capabilities?.requires_developer_approval === true
+  const domainValid = isValidTarget(domain, capabilities?.allows_lan_targets === true)
+  const labTarget = !localConfirmation && targetHost(domain) === 'juiceshop.test'
   const effectiveScanMode: ScanMode = labTarget ? 'quick' : scanMode
   const authEnabled = credentialsAvailable && !labTarget && authOpen
   const authComplete =
     loginUrl.trim() !== '' && username.trim() !== '' && password.trim() !== ''
   const requiredModules = effectiveScanMode === 'quick' ? ['headers', 'ssl_tls', 'tech_fingerprint'] : modules.map(m => m.id)
-  const matchingApprovals = applications.filter(a => a.domain === normalizeTargetInput(domain)).flatMap(a => a.approvals.filter(p => !p.revoked_at && p.operator_attested && Date.parse(p.starts_at) <= Date.now() && Date.parse(p.expires_at) > Date.now() && requiredModules.length > 0 && requiredModules.every(m => p.modules.includes(m))).map(p => ({...p, applicationName: a.name})))
-  const selectedApprovalValid = hosted === false || matchingApprovals.some(a => a.id === approvalId)
-  const canSubmit = hosted !== null && selectedApprovalValid && domainValid && authorized && !loading && (!authEnabled || authComplete)
+  const matchingApprovals = applications.filter(a => a.domain === targetHost(domain)).flatMap(a => a.approvals.filter(p => !p.revoked_at && p.operator_attested && Date.parse(p.starts_at) <= Date.now() && Date.parse(p.expires_at) > Date.now() && requiredModules.length > 0 && requiredModules.every(m => p.modules.includes(m))).map(p => ({...p, applicationName: a.name})))
+  const selectedApprovalValid = !requiresApproval || matchingApprovals.some(a => a.id === approvalId)
+  const canSubmit = capabilities !== null && hosted !== null && selectedApprovalValid && domainValid && authorized && !loading && (!authEnabled || authComplete)
+
+  useEffect(() => { setAuthorized(false) }, [domain, scanMode])
+
+  function policyChanged(err: unknown): boolean {
+    if (!(err instanceof ApiError) || err.status !== 409 || (err.body as {detail?: {code?: string}})?.detail?.code !== 'AUTHORIZATION_POLICY_CHANGED') return false
+    setAuthorized(false)
+    setCapabilities(null)
+    setApprovalId('')
+    setSubmitError('Authorization requirements changed. Reload to review them and confirm again.')
+    return true
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -119,9 +137,10 @@ export function NewScan() {
 
     try {
       const res = await submitScan({
+        authorization_policy: capabilities!.authorization_policy,
         domain: normalizeTargetInput(domain),
         authorized: true,
-        ...(hosted && approvalId ? {approval_id: approvalId} : {}),
+        ...(requiresApproval && approvalId ? {approval_id: approvalId} : {}),
         mode: effectiveScanMode,
         ...(auth ? { auth } : {}),
       })
@@ -130,10 +149,11 @@ export function NewScan() {
       router.push(`/scan/${res.job_id}/status`)
     } catch (err) {
       setLoading(false)
+      if (policyChanged(err)) return
       // FULL scan on an unverified target: open target authorization; the scan
       // is retried (and re-checked by the backend) after ownership is proven.
       const authReq = targetAuthorizationRequired(err)
-      if (authReq) {
+      if (authReq && capabilities?.requires_domain_verification) {
         setClearanceTarget(authReq.target)
         return
       }
@@ -161,33 +181,27 @@ export function NewScan() {
     }
   }
 
-  // Decor lives in the wrapper's side margins, outside the 640px form column,
-  // and is gated to 2xl so it only appears where there is genuine empty space.
   return (
     <div className="relative w-full overflow-x-clip">
-      {/* Survey and inspection instruments - the page's own subject. Side
-          margins only, clear of the 640px form column. */}
-      <Plate src="magnifier-blueprint" rotate={5} opacity={0.24} delay={0}
-        className="right-[2%] top-[40%] hidden h-[440px] w-[440px] -translate-y-1/2 xl:block" />
-      <Plate src="theodolite" rotate={-7} opacity={0.24} delay={3}
-        className="left-[2%] top-[16%] hidden h-[360px] w-[360px] xl:block" />
-      <Plate src="compass-dividers" rotate={6} opacity={0.22} delay={6}
-        className="bottom-[8%] left-[5%] hidden h-[320px] w-[320px] xl:block" />
-    <div className="mx-auto flex min-h-screen w-full max-w-[640px] flex-col justify-center px-6 py-20">
-      <header className="mb-8 flex flex-col items-center text-center onus-fade-up">
+
+    <div className="assessment-page">
+      <header className="assessment-header onus-fade-up">
         <TargetReticle locked={domainValid} />
-        <p className="signage mb-2.5 mt-5 text-[10px] text-accent text-glow-cyan">
+        <div>
+        <p className="signage mb-2.5 text-[10px] text-accent text-glow-cyan">
           Evidence-Based Assessment
         </p>
-        <h1 className="signage text-[16px] font-semibold leading-[1.5] tracking-[0.09em] text-ink">
-          Assess a target you are<br />authorized to test.
+        <h1 className="assessment-heading text-ink">
+          Assess an authorized target.
         </h1>
-        <p className="mx-auto mt-3 max-w-[420px] text-[13.5px] leading-relaxed text-ink-dim">
+        <p className="mt-3 max-w-[580px] text-[13.5px] leading-relaxed text-ink-dim">
           {effectiveScanMode === 'quick'
             ? 'Local testing runs the security headers check. The timeline identifies skipped modules.'
-            : 'Full mode requires separate approval. Modules without enforced network isolation are skipped.'}
+            : localConfirmation ? 'Confirm authorization for this exact target. Modules without supported execution are reported as unavailable.' : 'Full mode requires separate approval. Modules without enforced network isolation are skipped.'}
         </p>
+        </div>
       </header>
+      <div className="assessment-form">
 
       <Panel
         className="spotlight relative p-6 onus-fade-up"
@@ -199,7 +213,7 @@ export function NewScan() {
         <form onSubmit={handleSubmit} noValidate>
           {/* Target domain */}
           <label htmlFor="domain" className="mb-2 block text-[12px] font-medium text-ink-dim">
-            Target Domain
+            Target domain or URL
           </label>
           <div className="relative">
             <input
@@ -230,13 +244,13 @@ export function NewScan() {
           </div>
           <p id="domain-hint" className="mt-1.5 min-h-[16px] text-[11px] text-ink-faint">
             {domainTouched && !domainValid
-                ? (hosted === false
-                    ? 'Enter an authorized domain or IPv4 address.'
+                ? (capabilities?.allows_lan_targets
+                    ? 'Enter an authorized domain, URL, or LAN IPv4 address.'
                     : 'Enter a domain (example.com) or a public IPv4 address.')
-              : 'Enter the exact host you are authorized to scan.'}
+              : localConfirmation ? 'Scheme, port and path are retained. For LAN targets, enter the exact IPv4 address.' : 'Managed approvals use the registered host identity.'}
           </p>
 
-          {hosted && <section className="my-4 rounded border border-line p-3" aria-label="Developer authorization">
+          {requiresApproval && <section className="my-4 rounded border border-line p-3" aria-label="Developer authorization">
             <label htmlFor="approval" className="block font-medium">Developer approval attestation</label>
             <select id="approval" value={approvalId} onChange={e => setApprovalId(e.target.value)} className="mt-2 min-h-11 w-full rounded border bg-canvas p-2">
               <option value="">Select a current approval for this target and mode</option>
@@ -404,7 +418,7 @@ export function NewScan() {
             className={cn(
               'signage mt-5 flex w-full items-center justify-center gap-2 rounded-[3px] px-4 py-3.5 text-[12px] font-bold',
               canSubmit
-                ? 'bg-accent text-white glow-cyan hover:bg-accent-soft'
+                ? 'bg-accent text-on-accent glow-cyan hover:bg-accent-soft'
                 : 'cursor-not-allowed border border-line bg-raised-2 text-ink-faint',
             )}
           >
@@ -489,18 +503,21 @@ export function NewScan() {
             setLoading(true)
             try {
               // Backend re-checks ownership; the frontend belief isn't trusted.
-              const res = await submitScan({ domain: t, authorized: true, mode: 'full', ...(hosted && approvalId ? {approval_id: approvalId} : {}) })
+              if (!authorized || !capabilities?.requires_domain_verification) return
+              const res = await submitScan({ domain: normalizeTargetInput(domain), authorization_policy: capabilities.authorization_policy, authorized: true, mode: 'full', ...(requiresApproval && approvalId ? {approval_id: approvalId} : {}) })
               // The scan actually starts here (the first attempt threw before
               // starting); a full scan always follows the clearance flow.
               trackEvent('scan_started', { scan_mode: 'full' })
               router.push(`/scan/${res.job_id}/status`)
             } catch (err) {
               setLoading(false)
+              if (policyChanged(err)) return
               setSubmitError(err instanceof ApiError ? err.message : 'Scan failed to start.')
             }
           }}
         />
       )}
+      </div>
     </div>
     </div>
   )

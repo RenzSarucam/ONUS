@@ -3,8 +3,8 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { Activity, FilePlus2, LayoutList, LogOut } from 'lucide-react'
-import { getAuthProviders, logout } from '@/lib/api'
+import { Activity, FilePlus2, LayoutList, LogOut, ShieldCheck } from 'lucide-react'
+import { getAuthProviders, getScanCapabilities, logout } from '@/lib/api'
 import { trackEvent } from '@/lib/analytics'
 
 // GitHub mark inline (lucide dropped its brand icons); currentColor so it
@@ -19,21 +19,20 @@ function GithubMark({ className }: { className?: string }) {
 import { AmbientBackground } from './ambient-background'
 import { CommandPalette } from './command-palette'
 import { OnusMark } from './ui'
-import { cn } from '@/lib/format'
 
 const NAV = [
-  { href: '/applications', label: 'Applications', icon: LayoutList, match: (p: string) => p.startsWith('/applications') },
+  { href: '/applications', label: 'Applications', icon: ShieldCheck, match: (p: string) => p.startsWith('/applications') },
   // The form moved to /scan/new when '/' became the marketing landing. The
   // match arm was equally stale: '/' renders chrome-free, so a rail item that
   // only highlighted on '/' could never show as active at all.
-  { href: '/scan/new', label: 'New Scan', icon: FilePlus2, match: (p: string) => p === '/scan/new' },
-  { href: '/scans', label: 'Scans', icon: LayoutList, match: (p: string) => p.startsWith('/scans') },
+  { href: '/scan/new', label: 'New Scan', icon: FilePlus2, match: (p: string) => p === '/' || p === '/scan/new' },
+  { href: '/scans', label: 'Scans', icon: Activity, match: (p: string) => p.startsWith('/scans') },
 ]
 
 // Routes that render full-bleed, without the operator rail / ambient / grain
 // overlays: the auth screens (own backdrop) and the marketing landing (own
 // sticky nav + footer).
-const AUTH_ROUTES = ['/', '/sign-in', '/sign-up']
+const AUTH_ROUTES = ['/sign-in', '/sign-up']
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
@@ -41,8 +40,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // no session to end; a button that does nothing reads as broken, and in the
   // trimmed public build /sign-in does not exist for it to redirect to.
   const [hosted, setHosted] = useState(false)
+  const [managedApprovals, setManagedApprovals] = useState(false)
   useEffect(() => {
     getAuthProviders().then((p) => setHosted(p.require_auth)).catch(() => setHosted(false))
+    getScanCapabilities().then((caps) => setManagedApprovals(caps.requires_developer_approval === true)).catch(() => setManagedApprovals(false))
   }, [])
   if (AUTH_ROUTES.some((r) => pathname === r || pathname.startsWith(r + '/'))) {
     return <>{children}</>
@@ -61,108 +62,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <>
       <AmbientBackground />
       <CommandPalette />
-      {/* Film-grain texture - one root overlay, extreme low opacity, above
-          everything but click-through. Felt, not seen: it just keeps large flat
-          dark surfaces from reading as dead flat. */}
-      <div
-        aria-hidden
-        className="pointer-events-none fixed inset-0 z-[100] opacity-[0.04]"
-        style={{
-          backgroundImage:
-            "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E\")",
-          backgroundSize: '160px 160px',
-        }}
-      />
       <div className="flex min-h-screen">
-        <nav
-          aria-label="Primary"
-          className="group onus-rail-in fixed inset-y-0 left-0 z-30 flex w-[64px] flex-col border-r border-line bg-panel/70 backdrop-blur-sm transition-[width] duration-200 hover:w-[208px] focus-within:w-[208px]"
-        >
-          <Link
-            href="/"
-            className="flex h-16 shrink-0 items-center gap-3 overflow-hidden px-[19px]"
-            aria-label="ONUS home"
-          >
-            <span className="relative shrink-0">
-              <OnusMark className="onus-breathe h-[26px] w-[26px] text-accent" />
-
-            </span>
-            <span className="signage whitespace-nowrap text-[13px] font-bold text-ink text-glow-cyan opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
-              ONUS
-            </span>
+        <nav aria-label="Primary" className="operator-nav">
+          <Link href="/" className="operator-brand" aria-label="ONUS home">
+            <OnusMark className="h-9 w-9 shrink-0 text-accent" />
+            <span className="operator-brand-name">ONUS<span className="operator-brand-detail">SECURITY WORKSPACE</span></span>
           </Link>
-
-          <ul className="flex flex-1 flex-col gap-1 px-2.5 pt-2">
-            {NAV.map((item) => {
-              const active = item.match(pathname)
+          <ul className="operator-links">
+            <li className="operator-caption" aria-hidden="true">Assessment operations</li>
+            {NAV.filter(item => item.href !== '/applications' || managedApprovals).map(item => {
               const Icon = item.icon
-              return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    aria-label={item.label}
-                    className={cn(
-                      'flex items-center gap-3.5 overflow-hidden rounded-md px-[11px] min-h-11 py-2.5 transition-colors',
-                      active
-                        ? 'bg-accent/12 text-accent'
-                        : 'text-ink-dim hover:bg-white/[0.03] hover:text-ink',
-                    )}
-                    aria-current={active ? 'page' : undefined}
-                  >
-                    <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.7} />
-                    <span className="whitespace-nowrap text-[13px] font-medium opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
-                      {item.label}
-                    </span>
-                  </Link>
-                </li>
-              )
+              return <li key={item.href}>
+                <Link href={item.href} aria-label={item.label} className="operator-link" aria-current={item.match(pathname) ? 'page' : undefined}>
+                  <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.7} />
+                  <span>{item.label}</span>
+                </Link>
+              </li>
             })}
+            {hosted && <li className="md:hidden"><button type="button" onClick={handleLogout} aria-label="Sign out" className="operator-link"><LogOut className="h-[18px] w-[18px]" aria-hidden /><span>Sign out</span></button></li>}
           </ul>
-
-          <div className="overflow-hidden px-2.5 pb-4">
-            <div className="flex items-center gap-3.5 rounded-md px-[11px] py-2 text-ink-faint">
-              <kbd className="flex h-[18px] shrink-0 items-center rounded-xs border border-line-strong px-1 font-mono text-[10px]">
-                ⌘K
-              </kbd>
-              <span className="whitespace-nowrap text-[11px] opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
-                Command palette
-              </span>
-            </div>
-            {/* Attribution - icon-only GitHub link, matching the nav icons above
-                (same stroke, resting opacity, cyan hover). */}
-            {/* TODO(analytics): when the UI gains a docs link, wire
-                trackEvent('documentation_clicked'); for a "Deploy with Docker"
-                / install link, wire trackEvent('docker_install_clicked'). And
-                if a practice-target picker is ever surfaced in the UI (today
-                practice targets are a docker-compose profile only, not a
-                frontend feature), wire trackEvent('practice_target_selected').
-                No clean attach point exists for these three yet. */}
-            <a
-              href="https://github.com/maverickaayush/ONUS"
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => trackEvent('github_repository_clicked')}
-              aria-label="ONUS on GitHub"
-              title="ONUS on GitHub"
-              className="mt-1 flex items-center rounded-md px-[11px] py-2 text-ink-dim transition-colors hover:bg-white/[0.03] hover:text-accent"
-            >
-              <GithubMark className="h-[18px] w-[18px] shrink-0" />
+          <div className="operator-nav-footer">
+            <div className="operator-shortcut"><kbd className="rounded border border-line-strong px-1.5 py-0.5 font-mono">Ctrl K</kbd>Command palette</div>
+            <a href="https://github.com/maverickaayush/ONUS" target="_blank" rel="noopener noreferrer" onClick={() => trackEvent('github_repository_clicked')} aria-label="ONUS on GitHub" className="operator-link">
+              <GithubMark className="h-[18px] w-[18px] shrink-0" /><span>Source repository</span>
             </a>
-            {/* Sign out - hosted only; clears the session and returns to /sign-in. */}
-            {hosted && (
-            <button
-              type="button"
-              onClick={handleLogout}
-              aria-label="Sign out"
-              title="Sign out"
-              className="mt-1 flex w-full items-center gap-3.5 overflow-hidden rounded-md px-[11px] py-2 text-ink-dim transition-colors hover:bg-white/[0.03] hover:text-accent"
-            >
-              <LogOut className="h-[18px] w-[18px] shrink-0" strokeWidth={1.7} />
-              <span className="whitespace-nowrap text-[13px] font-medium opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
-                Sign out
-              </span>
-            </button>
-            )}
+            {hosted && <button type="button" onClick={handleLogout} aria-label="Sign out" className="operator-link w-full">
+              <LogOut className="h-[18px] w-[18px] shrink-0" strokeWidth={1.7} /><span>Sign out</span>
+            </button>}
           </div>
         </nav>
 
@@ -171,7 +97,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             min-w-[720px] findings table), blowing the whole page out
             horizontally on narrow viewports. The tables scroll inside their own
             overflow-x-auto instead. */}
-        <main className="ml-[64px] min-w-0 flex-1">{children}</main>
+        <main className="operator-main">{children}</main>
       </div>
     </>
   )

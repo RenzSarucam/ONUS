@@ -47,6 +47,11 @@ test('partial zero report displays coverage without invented Recon graph',async(
  try{await page.getByRole('heading',{name:'Assessment coverage'}).waitFor();assert.match(await page.locator('main').innerText(),/recon: skipped/);assert.match(await page.locator('main').innerText(),/host discovery/);assert.match(await page.locator('main').innerText(),/nikto: timeout/);assert.match(await page.locator('main').innerText(),/Requests: 6 \/ 20/);assert.equal(await page.getByText('Recon / Topology',{exact:true}).count(),0)}finally{await context.close()}
 })
 
+test('severity summary counts recorded findings and avoids an empty chart',async()=>{
+ const {context,page}=await fixture('/report',pathname=>pathname.endsWith('/findings')?{findings:[{title:'Observed header gap',module:'headers',severity:'Medium',evidence:'Synthetic observation'}],executive_summary:'Review recorded evidence',risk_score:18}:{domain:'fixture.example',status:'complete'})
+ try{const summary=page.getByRole('region',{name:'Finding severity summary'});await summary.waitFor();assert.match(await summary.innerText(),/1 recorded finding/);assert.match(await summary.innerText(),/Medium\s+1/);assert.equal(await page.getByText('Severity distribution',{exact:true}).count(),0)}finally{await context.close()}
+})
+
 test('finding expansion keeps complete evidence, structured sources, and remediation lines',async()=>{
  const evidence=Array.from({length:120},(_,i)=>`EVIDENCE-LINE-${i}`).join('\n')
  const finding={title:'Fixture finding',type:'missing_csp',severity:'Low',cvss_score:3.1,module:'headers',priority:2,description:'Recorded header check',evidence,details:{matched_paths:['/one','/two']},found_by:['headers','retained-response'],target:'fixture.example',remediation:'1. Set header\\n2. Recheck'}
@@ -68,11 +73,15 @@ function application(approvals=[]) {return {id:'app-1',name:'Fixture application
 function scanResponder(applications, extra=()=>undefined) {return async (pathname,request)=>{
  const result=await extra(pathname,request);if(result!==undefined)return result
  if(pathname==='/api/auth/providers')return {require_auth:true,providers:[]}
- if(pathname==='/api/scan/modules')return {modules:assessmentModules}
+ if(pathname==='/api/scan/modules')return {modules:assessmentModules,authorization_policy:'managed',requires_developer_approval:true,requires_operator_confirmation:true,requires_domain_verification:true,allows_lan_targets:false}
  if(pathname==='/api/applications')return {applications}
  return {}
 }}
-async function prepareScan(page) {await page.getByLabel('Target Domain').fill('fixture.example');await page.getByRole('checkbox',{name:'I confirm I am authorized to perform security testing on this domain'}).check()}
+test('local confirmation does not offer application registration',async()=>{
+ const {context,page}=await fixture('/applications',scanResponder([],pathname=>pathname==='/api/scan/modules'?{modules:assessmentModules,authorization_policy:'operator_confirmation',requires_developer_approval:false,requires_operator_confirmation:true,requires_domain_verification:false,allows_lan_targets:true}:undefined))
+ try {await page.getByRole('link',{name:'Start a new scan'}).waitFor();assert.equal(await page.getByRole('button',{name:'Register application'}).count(),0);assert.equal(await page.getByLabel('Developer contact').count(),0)}finally{await context.close()}
+})
+async function prepareScan(page) {await page.getByLabel('Target domain or URL').fill('fixture.example');await page.getByRole('checkbox',{name:'I confirm I am authorized to perform security testing on this domain'}).check()}
 
 test('applications register, record retained authorization, and revoke through real API client',async()=>{
  const applications=[];const writes=[]
@@ -113,9 +122,9 @@ test('hosted assessment offers only current exact target and module approvals an
   await prepareScan(page);const select=page.getByLabel('Developer approval attestation');await select.locator('option[value="approval-valid"]').waitFor({state:'attached'})
   assert.deepEqual(await select.locator('option').evaluateAll(options=>options.map(o=>o.value)),['','approval-valid'])
   assert.equal(await page.getByRole('button',{name:'Begin Assessment'}).isDisabled(),true)
-  await select.selectOption('approval-valid');await page.getByLabel('Target Domain').fill('other.example');assert.equal(await page.getByRole('button',{name:'Begin Assessment'}).isDisabled(),true)
-  await page.getByLabel('Target Domain').fill('fixture.example');await select.selectOption('approval-valid');await page.getByRole('button',{name:'Begin Assessment'}).click()
-  await page.waitForURL('**/scan/scan-created/status');assert.deepEqual(submitted,{domain:'fixture.example',authorized:true,approval_id:'approval-valid',mode:'quick'})
+  await select.selectOption('approval-valid');await page.getByLabel('Target domain or URL').fill('other.example');assert.equal(await page.getByRole('button',{name:'Begin Assessment'}).isDisabled(),true)
+  await page.getByLabel('Target domain or URL').fill('fixture.example');await select.selectOption('approval-valid');await page.getByRole('checkbox',{name:'I confirm I am authorized to perform security testing on this domain'}).check();await page.getByRole('button',{name:'Begin Assessment'}).click()
+  await page.waitForURL('**/scan/scan-created/status');assert.deepEqual(submitted,{domain:'https://fixture.example/',authorization_policy:'managed',authorized:true,approval_id:'approval-valid',mode:'quick'})
  }finally{await context.close()}
 })
 
@@ -138,5 +147,5 @@ test('full assessment preserves developer approval after target ownership cleara
   if(pathname==='/api/verify/domain')return {verification_id:'challenge',meta_tag:'<meta>',file_path:'/proof',file_contents:'proof'}
   if(pathname==='/api/verify/domain/challenge/check')return {verified:true}
  }))
- try{await prepareScan(page);await page.getByRole('button',{name:'Full VAPT Scan'}).click();await page.getByLabel('Developer approval attestation').selectOption('approval-valid');await page.getByRole('button',{name:'Begin Assessment'}).click();await page.getByRole('button',{name:'Verify Target',exact:true}).click();await page.waitForURL('**/scan/cleared-scan/status');assert.equal(submissions.length,2);assert.equal(submissions[1].approval_id,'approval-valid');assert.equal(submissions[1].mode,'full')}finally{await context.close()}
+ try{await prepareScan(page);await page.getByRole('button',{name:'Full VAPT Scan'}).click();await page.getByLabel('Developer approval attestation').selectOption('approval-valid');await page.getByRole('checkbox',{name:'I confirm I am authorized to perform security testing on this domain'}).check();await page.getByRole('button',{name:'Begin Assessment'}).click();await page.getByRole('button',{name:'Verify Target',exact:true}).click();await page.waitForURL('**/scan/cleared-scan/status');assert.equal(submissions.length,2);assert.equal(submissions[1].approval_id,'approval-valid');assert.equal(submissions[1].mode,'full')}finally{await context.close()}
 })

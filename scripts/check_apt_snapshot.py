@@ -1,4 +1,4 @@
-"""Read snapshot metadata without installing packages or creating Docker resources."""
+"""Inspect immutable snapshot metadata; optionally require current freshness."""
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import hashlib
@@ -10,7 +10,7 @@ SOURCES = [("debian", "trixie"), ("debian", "trixie-updates"),
 SNAPSHOT = "20261117T000000Z"
 
 
-def inspect():
+def inspect(*, require_fresh=False):
     results = []
     for archive, suite in SOURCES:
         url = f"https://snapshot.debian.org/archive/{archive}/{SNAPSHOT}/dists/{suite}/InRelease"
@@ -22,12 +22,17 @@ def inspect():
         if fields.get("Codename") != suite:
             raise ValueError("Unexpected snapshot suite")
         expiry = fields.get("Valid-Until")
-        if expiry and parsedate_to_datetime(expiry) <= datetime.now(timezone.utc):
+        expired = bool(expiry and parsedate_to_datetime(expiry) <= datetime.now(timezone.utc))
+        if require_fresh and expired:
             raise ValueError("Snapshot metadata expired, review a new snapshot")
         results.append({"suite": suite, "url": url, "date": fields["Date"],
-                        "valid_until": expiry, "sha256": hashlib.sha256(raw).hexdigest()})
+                        "valid_until": expiry, "expired": expired, "sha256": hashlib.sha256(raw).hexdigest()})
     return results
 
 
 if __name__ == "__main__":
-    print(json.dumps(inspect(), indent=2))
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--require-fresh', action='store_true', help='Reject expired metadata when reviewing a newer snapshot')
+    args = parser.parse_args()
+    print(json.dumps(inspect(require_fresh=args.require_fresh), indent=2))

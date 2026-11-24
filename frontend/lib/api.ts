@@ -45,6 +45,7 @@ export interface AuthConfigWire {
 export type ScanMode = 'quick' | 'full'
 
 export interface ScanRequestBody {
+  authorization_policy?: 'managed' | 'operator_confirmation'
   approval_id?: string
   domain: string
   authorized: boolean
@@ -263,9 +264,19 @@ export async function submitScan(body: ScanRequestBody): Promise<ScanResponse> {
   throw new ApiError(res.status, message, errBody)
 }
 
+export interface ScanCapabilities {
+  modules: ScanModuleInfo[]
+  credentialed_scans_available?: boolean
+  authorization_policy: 'managed' | 'operator_confirmation'
+  requires_operator_confirmation: boolean
+  requires_developer_approval: boolean
+  requires_domain_verification: boolean
+  allows_lan_targets: boolean
+}
+
 export async function getScanCapabilities() {
   const res = await fetch('/api/scan/modules', { cache: 'no-store' })
-  return handle<{ modules: ScanModuleInfo[], credentialed_scans_available?: boolean }>(res)
+  return handle<ScanCapabilities>(res)
 }
 
 export async function getScanModules(): Promise<ScanModuleInfo[]> {
