@@ -27,14 +27,14 @@ def topology(config, project):
     expected = {
         "ingress": {"edge", "dashboard", "mail"},
         "postgres": {"database"}, "redis": {"broker"}, "migrate": {"database"},
-        "backend": {"database", "broker", "dashboard", "mail"}, "worker": {"database", "broker", "lab"},
+        "backend": {"database", "broker", "dashboard", "mail"}, "worker": {"database", "broker", "lab", "outbound"},
         "frontend": {"dashboard"}, "mail": {"mail"}, "juice-shop": {"lab"},
     }
     if {name: set(service["networks"]) for name, service in services.items()} != expected:
         raise ValueError("Unexpected service memberships")
     networks = config["networks"]
     if set(networks) != set.union(*expected.values()) or any(
-        net.get("internal", False) != (key != "edge") or net.get("external") or net["name"] != f"{project}_{key}"
+        net.get("internal", False) != (key not in ("edge", "outbound")) or net.get("external") or net["name"] != f"{project}_{key}"
         for key, net in networks.items()
     ):
         raise ValueError("A network is external or outside the isolated project")
