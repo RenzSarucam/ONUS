@@ -85,13 +85,14 @@ def _relative_declaration(value):
     return False
 
 
-def recon(domain: str, fetch, dns_addresses: list[str]) -> dict:
+def recon(domain: str, fetch, dns_addresses: list[str], *, confirmed=False) -> dict:
     """Record supplied approved DNS and at most ten robots declarations; follow none."""
     findings, paths = [], []
     coverage = {"assessed": [], "not_assessed": ["Port scanning", "Subdomain enumeration", "WHOIS"],
                 "declared_disallow_paths": paths}
     try:
-        if (not isinstance(domain, str) or not _HOST.fullmatch(domain) or not callable(fetch)
+        from target_policy import operator_address_allowed
+        if (not isinstance(domain, str) or not (_HOST.fullmatch(domain) or (confirmed and operator_address_allowed(domain))) or not callable(fetch)
                 or not isinstance(dns_addresses, list) or not 1 <= len(dns_addresses) <= 16):
             raise ValueError("Invalid observation inputs")
         addresses = []
@@ -137,11 +138,12 @@ def recon(domain: str, fetch, dns_addresses: list[str]) -> dict:
                        error="Observation timed out" if timeout else "Observation refused or unavailable", **coverage)
 
 
-def owasp(domain: str, fetch, *, profile="lab") -> dict:
+def owasp(domain: str, fetch, *, profile="lab", confirmed=False) -> dict:
     """Five bounded GET indicators; never claim complete OWASP assessment."""
     findings, assessed, unavailable = [], [], []
     coverage = {"assessed": assessed, "not_assessed": list(_OWASP_NOT_ASSESSED)}
-    if (not isinstance(domain, str) or not _HOST.fullmatch(domain) or not callable(fetch)
+    from target_policy import operator_address_allowed
+    if (not isinstance(domain, str) or not (_HOST.fullmatch(domain) or (confirmed and operator_address_allowed(domain))) or not callable(fetch)
             or (profile == "lab" and domain != "juiceshop.test")
             or profile not in ("lab", "approved_public")):
         return _result("owasp", [], "failed", error="Valid authorized target required", **coverage)

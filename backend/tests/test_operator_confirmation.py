@@ -61,9 +61,9 @@ def test_capabilities_describe_local_policy(local):
     assert caps['allows_lan_targets'] is True
 
 
-def confirmed_scan(local):
+def confirmed_scan(local, mode='quick'):
     from models import Scan
-    response = local.client.post('/api/scan', json={'domain': 'http://192.168.1.20:8080/App/', 'authorization_policy': 'operator_confirmation', 'authorized': True, 'mode': 'quick'})
+    response = local.client.post('/api/scan', json={'domain': 'http://192.168.1.20:8080/App/', 'authorization_policy': 'operator_confirmation', 'authorized': True, 'mode': mode})
     assert response.status_code == 202, response.text
     scan = local.db.get(Scan, UUID(response.json()['job_id']))
     scan.status = 'running'
@@ -153,6 +153,26 @@ def test_dispatched_headers_uses_persisted_url_and_cancel_stops_execution(local,
     local.db.commit()
     assert dispatch_scan('headers', scan_id, host)['status'] == 'failed'
     assert len(observed) == 1
+
+
+def test_confirmed_full_bounded_collectors_use_original_scheme_and_port(local, monkeypatch):
+    from sqlalchemy.orm import Session
+    from unittest.mock import MagicMock
+    from tasks.dispatch import dispatch_scan
+    from contextlib import nullcontext
+    scan = confirmed_scan(local, mode='full')
+    monkeypatch.setattr('database.SessionLocal', lambda: Session(local.db.bind))
+    monkeypatch.setattr('tasks.bounded_web.transport_deadline', lambda _: nullcontext())
+    urls = []
+    def get(url, **kwargs):
+        urls.append(url)
+        response = MagicMock(status_code=404 if url.endswith('/robots.txt') else 200, headers={})
+        response.iter_content.return_value = [b'{}']
+        return response
+    monkeypatch.setattr('tasks.bounded_web.guarded_get', get)
+    assert dispatch_scan('recon', scan.id, scan.domain)['status'] == 'success'
+    assert dispatch_scan('owasp', scan.id, scan.domain)['status'] in ('success', 'partial')
+    assert urls and all(url.startswith('http://192.168.1.20:8080/') for url in urls)
 
 
 def test_confirmation_is_bound_to_the_original_scan_id(local):

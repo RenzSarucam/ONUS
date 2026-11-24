@@ -10,6 +10,8 @@ from tasks.transport_deadline import transport_deadline
 
 
 def enabled(domain, mode):
+    if getattr(mode, 'target', None) is not None:
+        return mode == 'full' and mode.target.host == domain
     return (mode == "full" and ((domain != "juiceshop.test" and
             os.environ.get("ONUS_APPROVED_HTTP") == "1") or
             (domain == "juiceshop.test"
@@ -36,8 +38,11 @@ def collect(module, scan_id, domain, auth=None):
         require_transport_scope(domain)
         used += 1
         last = time.monotonic()
-        scheme = "http" if domain == "juiceshop.test" else "https"
-        response = guarded_get(scheme + "://" + domain + path, follow=False, stream=True,
+        mode = require_transport_scope(domain)
+        target = getattr(mode, 'target', None)
+        origin = (target.scheme + '://' + urlsplit(target.url).netloc) if target is not None else (
+            ('http' if domain == 'juiceshop.test' else 'https') + '://' + domain)
+        response = guarded_get(origin + path, follow=False, stream=True,
                                timeout=(min(3, remaining), min(5, remaining)),
                                headers={"Accept-Encoding": "identity"})
         try:
@@ -67,9 +72,10 @@ def collect(module, scan_id, domain, auth=None):
             require_transport_scope(domain)
             if module == "recon":
                 addresses = resolve_public_ips(domain)
-                result = recon(domain, fetch, addresses)
+                result = recon(domain, fetch, addresses, confirmed=getattr(mode, 'target', None) is not None)
             else:
-                result = owasp(domain, fetch, profile="lab" if domain == "juiceshop.test" else "approved_public")
+                result = owasp(domain, fetch, profile="lab" if domain == "juiceshop.test" else "approved_public",
+                               confirmed=getattr(mode, 'target', None) is not None)
             if time.monotonic() - started >= 25:
                 raise TimeoutError("Module time budget exceeded")
             require_transport_scope(domain)

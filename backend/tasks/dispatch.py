@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 # AuthConfig, stashed in Redis by routers/scan.py). The dispatcher fetches it
 # once and passes it in, so the pure half never reads Redis itself. Every other
 # module gets auth=None and ignores the param.
-_AUTH_MODULES = {'webscan', 'owasp'}
+_AUTH_MODULES = {'webscan'}
 
 # The one module whose id ('nuclei') differs from its file name ('nuclei_scan').
 # The pure function is still `scan_<id>` (scan_nuclei) - only the import path
@@ -103,7 +103,7 @@ def _authorized_mode(scan_id, domain, module, auth):
         if module not in module_ids_for_mode(scan.scan_type):
             raise PermissionError("Module outside approved scope")
         if getattr(scan, 'authorization_policy', None) == 'operator_confirmation':
-            if module not in ('headers', 'tech_fingerprint'):
+            if module not in ('headers', 'tech_fingerprint', 'recon', 'owasp'):
                 raise ExecutionUnavailable('This collector has not demonstrated exact URL scope for operator-confirmed jobs')
             from scan_target import parse_scan_target
             return ConfirmedMode(scan.scan_type, parse_scan_target(scan.target_url))
@@ -146,7 +146,7 @@ def dispatch_scan(module: str, scan_id: str, domain: str, quick: bool = False) -
         mode = _authorized_mode(scan_id, domain, module, auth)
         target = getattr(mode, 'target', None)
         quick = mode == 'quick'
-        if not module_execution_available(module):
+        if not module_execution_available(module) and not (target is not None and module in ('recon', 'owasp')):
             raise ExecutionUnavailable("Execution unavailable")
         from net_guard import assert_public_host, scan_transport_scope
         if module == "ssl_tls":
