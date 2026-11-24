@@ -6,6 +6,7 @@ CVE claims are never evidence. The caller supplies the approved domain, exact
 HTTP proxy origin and trusted proxy observations for this job.
 """
 import json
+import ipaddress
 import re
 from urllib.parse import urlsplit
 
@@ -38,8 +39,15 @@ def _path(value):
 
 
 def _context(domain, proxy_origin):
-    if type(domain) is not str or not _DOMAIN.fullmatch(domain):
+    if type(domain) is not str:
         _reject()
+    if not _DOMAIN.fullmatch(domain):
+        try:
+            address = ipaddress.ip_address(domain)
+        except ValueError:
+            _reject()
+        if address.version != 6 or str(address) != domain:
+            _reject()
     if type(proxy_origin) is not str or len(proxy_origin) > 512:
         _reject()
     try:

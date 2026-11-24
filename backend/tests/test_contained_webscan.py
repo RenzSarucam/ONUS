@@ -51,3 +51,8 @@ def test_web_output_is_bounded_and_unknown_tool_rejected():
         parse_web_output("bash", b"{}", DOMAIN, ORIGIN, [])
     with pytest.raises(ValueError):
         parse_web_output("zap", b"x"*(1024*1024+1), DOMAIN, ORIGIN, [])
+
+
+def test_contained_parser_accepts_canonical_ipv6_target_label():
+    from analysis.contained_tool_parsers import parse_nuclei
+    assert parse_nuclei(b'', '2001:4860:4860::8888', ORIGIN, []) == []

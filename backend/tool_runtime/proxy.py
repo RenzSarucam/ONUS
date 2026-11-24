@@ -79,7 +79,7 @@ def handler_for(context):
 
 class JobContext:
     def __init__(self, config):
-        if (set(config) != {"scan_id", "domain", "module", "request_id", "token", "deadline", "api"}
+        if (set(config) != {"scan_id", "domain", "module", "request_id", "token", "deadline", "api", "target_url"}
                 or config["api"] != "http://backend:8000" or config["module"] not in ("nuclei", "enumeration", "webscan")
                 or not re.fullmatch(r"[a-f0-9]{64}", config["token"])
                 or not isinstance(config["deadline"], (int, float))
@@ -88,10 +88,21 @@ class JobContext:
         for key in ("scan_id", "request_id"):
             if str(UUID(config[key])) != config[key]:
                 raise ValueError("Invalid job identity")
-        from schemas import normalize_domain
-        if normalize_domain(config["domain"]) != config["domain"]:
-            raise ValueError("Invalid exact target")
+        from scan_target import parse_scan_target
+        target_url = config["target_url"]
+        if target_url is not None:
+            from target_policy import validate_operator_host
+            target = parse_scan_target(target_url)
+            validate_operator_host(target.host)
+            if target.url != target_url or target.host != config["domain"]:
+                raise ValueError("Invalid confirmed origin")
+        else:
+            from schemas import normalize_domain
+            if normalize_domain(config["domain"]) != config["domain"]:
+                raise ValueError("Invalid exact target")
+            target = None
         self.config = config
+        self.target = target
         self.deadline = config["deadline"]
         self.allowed_paths = {"/"} if config["module"] == "nuclei" else set(PATHS) | {BASELINE}
         self.observations = []
@@ -119,10 +130,15 @@ class JobContext:
         time.sleep(max(0, .25-(time.monotonic()-self.last)))
         self.last = time.monotonic()
         host = self.config["domain"]
-        scheme = "http" if host == "juiceshop.test" else "https"
-        with scan_transport_scope(host, "full", lambda: self.permit(False)):
+        if self.target is None:
+            origin = f"{'http' if host == 'juiceshop.test' else 'https'}://{host}"
+        else:
+            from urllib.parse import urlsplit
+            parsed = urlsplit(self.target.url)
+            origin = f"{parsed.scheme}://{parsed.netloc}"
+        with scan_transport_scope(host, "full", lambda: self.permit(False), target=self.target):
             require_transport_scope(host)
-            response = guarded_get(f"{scheme}://{host}{path}", follow=False, stream=True,
+            response = guarded_get(f"{origin}{path}", follow=False, stream=True,
                 timeout=(2, 3), headers={"Accept-Encoding": "identity"})
             try:
                 if response.headers.get("content-encoding", "identity").lower() != "identity":

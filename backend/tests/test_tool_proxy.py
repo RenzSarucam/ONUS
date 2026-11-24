@@ -90,3 +90,35 @@ def test_incomplete_request_is_closed_before_header_parsing_can_block(proxy):
         client.sendall(b"GET /")
         assert client.recv(1) == b""
     assert context.calls == []
+
+
+@pytest.mark.parametrize('target_url,expected', [
+    ('http://192.168.1.20:8080/App/', 'http://192.168.1.20:8080/robots.txt'),
+    ('https://example.org:8443/App/', 'https://example.org:8443/robots.txt'),
+])
+def test_confirmed_proxy_uses_original_scheme_host_and_port(monkeypatch, target_url, expected):
+    import time
+    from scan_target import parse_scan_target
+    from tool_runtime.proxy import JobContext
+    seen = []
+    class Response:
+        status_code = 200
+        headers = {'content-type': 'text/plain'}
+        def iter_content(self, size):
+            yield b'fixture'
+        def close(self):
+            pass
+    monkeypatch.setattr('net_guard.guarded_get',
+                        lambda url, **kwargs: (seen.append(url) or Response()))
+    config = {'scan_id': '12345678-1234-1234-1234-123456789abc',
+              'request_id': '12345678-1234-1234-1234-123456789abd',
+              'module': 'enumeration', 'domain': parse_scan_target(target_url).host,
+              'target_url': target_url, 'token': 'a' * 64,
+              'deadline': time.time() + 60, 'api': 'http://backend:8000'}
+    context = JobContext(config)
+    monkeypatch.setattr(context, 'permit', lambda consume: True)
+    assert context.fetch('/robots.txt')[0] == 200
+    assert seen == [expected]
+    config['domain'] = 'other.example'
+    with pytest.raises(ValueError, match='origin'):
+        JobContext(config)

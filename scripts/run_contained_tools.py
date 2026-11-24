@@ -187,7 +187,7 @@ def run_one_tool(config, job, token, tool):
         proxy_id = docker("create", *args).stdout.decode().strip()
         proxy_client = subprocess.Popen(["docker", "start", "-ai", proxy_id], stdin=subprocess.PIPE,
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        proxy_client.stdin.write(json.dumps({k: job[k] for k in ("scan_id", "domain", "module", "request_id", "deadline")}
+        proxy_client.stdin.write(json.dumps({k: job[k] for k in ("scan_id", "domain", "module", "request_id", "deadline", "target_url")}
                                           | {"token": token, "api": "http://backend:8000"}).encode()+b"\n")
         proxy_client.stdin.close()
         ready = False

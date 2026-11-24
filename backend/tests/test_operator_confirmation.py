@@ -119,11 +119,20 @@ def test_hostname_confirmation_never_grants_unconfirmed_lan_addresses(monkeypatc
         with pytest.raises(SsrfBlocked): resolve_public_ips(target.host)
 
 
-def test_local_leases_cannot_run_host_only_tools_outside_url_scope(local):
-    from contained_leases import _authorize
-    scan = confirmed_scan(local)
-    with pytest.raises(PermissionError):
-        _authorize(local.db, scan, 'nuclei')
+@pytest.mark.parametrize('module', ['nuclei', 'enumeration', 'webscan'])
+def test_full_confirmation_binds_tool_lease_to_original_url(local, monkeypatch, module):
+    import contained_leases as leases
+    from config import settings
+    scan = confirmed_scan(local, 'full')
+    monkeypatch.setattr(settings, 'REQUIRE_AUTH', False)
+    monkeypatch.setenv('ONUS_CONTAINED_TOOLS', 'nuclei,enumeration,webscan')
+    request_id = leases.enqueue(local.db, scan.id, scan.domain, module)
+    claimed = leases.claim(local.db, scan.id, module, request_id, 'a1' * 32)
+    assert claimed['target_url'] == 'http://192.168.1.20:8080/App/'
+    assert leases.permit(local.db, scan.id, module, request_id, 'a1' * 32, True)['allowed']
+    scan.target_url = 'http://192.168.1.20:8081/App/'
+    local.db.commit()
+    assert not leases.permit(local.db, scan.id, module, request_id, 'a1' * 32, False)['allowed']
 
 
 def test_dispatched_headers_uses_persisted_url_and_cancel_stops_execution(local, monkeypatch):

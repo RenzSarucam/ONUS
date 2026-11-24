@@ -1,5 +1,8 @@
 # Contained tool runtime — source candidate
 
+The source now binds operator-confirmed Full VAPT tool leases to the original
+signed URL and gives the per-job proxy its exact scheme, host and port. The
+three contained collectors remain limited to their documented fixed checks.
 This integration is not activated or accepted. Docker runtime verification resumed
 on 20 November after the engine became available. See `DOCKER_VERIFICATION_2026-11-20.md`
 for actual image, native and contained fixture results. No production or external
@@ -11,7 +14,8 @@ Celery enqueues an original-owner/approval/claim-bound database lease, then poll
 for its result. A separate trusted host script uses local Docker CLI access to
 claim it. Neither worker nor scanner receives a Docker socket. An accepted runtime
 record binds the exact tool image(s) and acceptance-evidence digest to that lease;
-changing/removing the manifest or revoking target/operator approval stops permits
+changing/removing the manifest or revoking target/operator approval or changing
+the original confirmed URL stops permits
 and result release. One worker timeout abandons its request so it cannot start late.
 
 Each tool container runs with `network=none`, UID 1000, read-only root, no Linux
@@ -21,7 +25,8 @@ network namespace forwards HTTP bytes to a trusted per-job Unix proxy. The tool
 has no route to a target, host, metadata service, API, PostgreSQL or Redis.
 
 Only the trusted proxy joins the selected project's dashboard and lab/outbound
-networks. It sends fixed GET paths to the exact original host through the guarded
+networks. It sends fixed GET paths to the exact original confirmed origin, including
+an explicit non-default port, through the guarded
 pinned-address/TLS transport. Client Host, credentials and arbitrary destinations
 are never forwarded. Redirects, query strings and unapproved paths are refused.
 Request parsing and response reads are deadline bounded; bodies are capped at

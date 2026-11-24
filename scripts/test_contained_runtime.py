@@ -165,7 +165,7 @@ def main():
         registry.write_text(json.dumps({'targets':[{'host':'juiceshop.test','modes':['full']}]}))
         config = {'project':project,'worker':'0'*64,'proxy_image':args.proxy_image,'registry_file':str(registry.resolve()),'dashboard_network':networks[0],'target_network':networks[1]}
         for tool in filter(None,args.tools.split(',')):
-            job = {'scan_id':str(uuid.uuid4()),'request_id':str(uuid.uuid4()),'domain':'juiceshop.test','module':{'nuclei':'nuclei','ffuf':'enumeration'}.get(tool,'webscan'),'deadline':time.time()+190,'runtime':{'image':args.tool_image,'zap_image':args.zap_image}}
+            job = {'scan_id':str(uuid.uuid4()),'request_id':str(uuid.uuid4()),'domain':'juiceshop.test','target_url':None,'module':{'nuclei':'nuclei','ffuf':'enumeration'}.get(tool,'webscan'),'deadline':time.time()+190,'runtime':{'image':args.tool_image,'zap_image':args.zap_image}}
             requests.append(job['request_id'])
             started = time.monotonic()
             try:
@@ -203,7 +203,7 @@ def main():
                 values[idx-2:]=['-c',PROBE]
             return traced(*values,**kwargs)
         broker.docker=probe_docker
-        job={'scan_id':str(uuid.uuid4()),'request_id':str(uuid.uuid4()),'domain':'juiceshop.test','module':'nuclei',
+        job={'scan_id':str(uuid.uuid4()),'request_id':str(uuid.uuid4()),'domain':'juiceshop.test','target_url':None,'module':'nuclei',
              'deadline':time.time()+100,'runtime':{'image':args.tool_image,'zap_image':args.zap_image}}
         requests.append(job['request_id'])
         try:
