@@ -32,7 +32,15 @@ def collect(scan_id, host):
     started=time.monotonic()
     try:
         mode = require_transport_scope(host)
-        address=destination(host)
+        target = getattr(mode, 'target', None)
+        if target is not None and target.scheme != 'https':
+            raise PermissionError('HTTPS target required')
+        if target is not None:
+            from net_guard import resolve_public_ips
+            address = resolve_public_ips(host)[0]
+        else:
+            address=destination(host)
+        port = target.port if target is not None else 443
         context=(ssl.create_default_context(cafile=os.environ["ONUS_TLS_FIXTURE_CA"])
                  if host == "tls-fixture.test" else ssl.create_default_context())
         context.check_hostname=True
@@ -41,14 +49,14 @@ def collect(scan_id, host):
         family = socket.AF_INET6 if ipaddress.ip_address(address).version == 6 else socket.AF_INET
         with socket.socket(family,socket.SOCK_STREAM) as raw:
             raw.settimeout(3)
-            raw.connect((address,443))
-            if raw.getpeername()[:2] != (address,443):
+            raw.connect((address,port))
+            if raw.getpeername()[:2] != (address,port):
                 raise PermissionError("Connected peer mismatch")
             raw.settimeout(5)
             require_transport_scope(host)
             with context.wrap_socket(raw,server_hostname=host) as session:
                 require_transport_scope(host)
-                result=analyze_tls_session(session,host,None,mode=mode)
+                result=analyze_tls_session(session,host,None,mode=mode,confirmed=target is not None)
                 require_transport_scope(host)
         if time.monotonic()-started > 10:
             raise TimeoutError()

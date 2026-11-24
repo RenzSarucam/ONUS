@@ -148,7 +148,8 @@ def test_dispatched_headers_uses_persisted_url_and_cancel_stops_execution(local,
     assert first['status'] == 'success'
     assert first['http_observation']['domain'] == host
     assert observed == ['http://192.168.1.20:8080/App/']
-    assert dispatch_scan('ssl_tls', scan_id, host)['status'] == 'skipped'
+    tls = dispatch_scan('ssl_tls', scan_id, host)
+    assert tls['status'] == 'skipped' and 'not applicable' in tls['error']
     scan.status = 'cancelled'
     local.db.commit()
     assert dispatch_scan('headers', scan_id, host)['status'] == 'failed'

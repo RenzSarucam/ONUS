@@ -63,13 +63,17 @@ def analyze_product_headers(headers, host):
     return findings
 
 
-def analyze(raw, host, registry, *, mode="quick"):
+def analyze(raw, host, registry, *, mode="quick", confirmed=False):
     if not isinstance(raw, bytes) or len(raw) > MAX_BYTES:
         raise ValueError("Capture exceeds the input limit")
-    if not _HOST.fullmatch(host) or host.endswith((".localhost", ".internal", ".local", ".home.arpa")):
-        raise PermissionError("Expected an approved DNS hostname")
-    if not can_start_scan(host, mode, registry=registry):
-        raise PermissionError("No current approval for the requested mode")
+    if confirmed:
+        from target_policy import validate_operator_host
+        validate_operator_host(host)
+    else:
+        if not _HOST.fullmatch(host) or host.endswith((".localhost", ".internal", ".local", ".home.arpa")):
+            raise PermissionError("Expected an approved DNS hostname")
+        if not can_start_scan(host, mode, registry=registry):
+            raise PermissionError("No current approval for the requested mode")
     capture = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
     if not isinstance(capture, dict) or capture.get("host") != host:
         raise PermissionError("Capture host does not match approval")
@@ -109,17 +113,17 @@ def analyze(raw, host, registry, *, mode="quick"):
         findings = analyze_product_headers(capture["headers"], host)
         results.append({"module": "tech_fingerprint", "status": "success", "findings": findings})
 
-    if not can_start_scan(host, mode, registry=registry):
+    if not confirmed and not can_start_scan(host, mode, registry=registry):
         raise PermissionError("Target approval changed during analysis")
     return {"source": "operator_supplied_capture", "host": host, "observed_at": observed.isoformat(),
             "sha256": hashlib.sha256(raw).hexdigest(), "module_results": results}
 
 
-def analyze_tls_session(session, host, registry, *, mode="quick"):
+def analyze_tls_session(session, host, registry, *, mode="quick", confirmed=False):
     """Read an already negotiated, verifying client TLS session; initiate no I/O."""
     if not isinstance(session, (ssl.SSLObject, ssl.SSLSocket)) or session.server_side or session.server_hostname != host:
         raise PermissionError("Expected a client TLS session for the exact approved host")
-    if not can_start_scan(host, mode, registry=registry):
+    if not confirmed and not can_start_scan(host, mode, registry=registry):
         raise PermissionError("No current approval for the requested mode")
     if session.context.verify_mode != ssl.CERT_REQUIRED or not session.context.check_hostname:
         raise PermissionError("Certificate and hostname verification are required")
@@ -129,8 +133,14 @@ def analyze_tls_session(session, host, registry, *, mode="quick"):
     if not peer or not der or not cipher:
         raise ValueError("Missing negotiated peer evidence")
 
-    if not any(kind == "DNS" for kind, _ in peer.get("subjectAltName", ())):
-        raise PermissionError("Peer certificate requires a DNS subject alternative name")
+    import ipaddress
+    try:
+        ipaddress.ip_address(host)
+        san_kind = 'IP Address'
+    except ValueError:
+        san_kind = 'DNS'
+    if not any(kind == san_kind for kind, _ in peer.get("subjectAltName", ())):
+        raise PermissionError("Peer certificate requires a matching subject alternative name")
     try:
         match_hostname(peer, host, hostname_checks_common_name=False)
     except CertificateError as exc:
@@ -143,7 +153,7 @@ def analyze_tls_session(session, host, registry, *, mode="quick"):
                "tls": {"protocol": session.version(), "not_before": timestamp("notBefore"),
                        "not_after": timestamp("notAfter")}}
     raw = json.dumps(capture, sort_keys=True, separators=(",", ":")).encode()
-    result = analyze(raw, host, registry, mode=mode)
+    result = analyze(raw, host, registry, mode=mode, confirmed=confirmed)
     result.update(source="verified_tls_socket" if isinstance(session, ssl.SSLSocket) else "client_memory_tls_session", observation=capture, cipher=cipher[0],
                   certificate_sha256=hashlib.sha256(der).hexdigest())
     return result

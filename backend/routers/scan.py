@@ -434,7 +434,7 @@ def get_scan_modules():
         allows_lan_targets=local_confirmation,
         modules=[
         {**module, "execution_available": (module_execution_available(module["id"]) and not local_confirmation) or
-         (local_confirmation and module['id'] in ('headers', 'tech_fingerprint', 'recon', 'owasp'))}
+         (local_confirmation and module['id'] in ('headers', 'tech_fingerprint', 'recon', 'owasp', 'ssl_tls'))}
         for module in SCAN_MODULES
     ])
 
