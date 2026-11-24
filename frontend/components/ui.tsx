@@ -425,7 +425,7 @@ export function Panel({
   return (
     <div
       className={cn(
-        'panel-frame rounded-[3px] border border-line',
+        'panel-frame rounded-lg border border-line',
         raised ? 'bg-raised' : 'bg-panel',
         className,
       )}

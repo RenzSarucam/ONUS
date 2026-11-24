@@ -53,7 +53,7 @@ def _require_user(request: Request, db: Session):
     in hosted mode (REQUIRE_AUTH=true), or None in self-hosted mode where scans
     are not owner-scoped. In hosted mode a missing/invalid session raises 401 -
     ownership can only be checked once we know who the caller is."""
-    if not settings.REQUIRE_AUTH:
+    if not settings.REQUIRE_AUTH and settings.SCAN_AUTHORIZATION_POLICY != 'operator_confirmation':
         return None
     import security
     user = security.get_current_user(request, db)
@@ -61,6 +61,9 @@ def _require_user(request: Request, db: Session):
         raise HTTPException(status_code=401, detail="Authentication required.")
     if not user.email_verified:
         raise HTTPException(status_code=403, detail="Email address not verified.")
+    from security import operator_allowed
+    if settings.SCAN_AUTHORIZATION_POLICY == 'operator_confirmation' and not operator_allowed(user.email):
+        raise HTTPException(status_code=403, detail='Verified operator required.')
     return user
 
 
@@ -194,9 +197,16 @@ def create_scan(request: ScanRequest, http_request: Request, db: Session = Depen
     mode = request.mode  # schema-validated: 'quick' | 'full'
 
     current_user = _require_user(http_request, db)
+    local_confirmation = settings.SCAN_AUTHORIZATION_POLICY == 'operator_confirmation'
+    if ((local_confirmation and request.authorization_policy != 'operator_confirmation')
+            or (request.authorization_policy is not None and request.authorization_policy != settings.SCAN_AUTHORIZATION_POLICY)):
+        raise HTTPException(status_code=409, detail={
+            'code': 'AUTHORIZATION_POLICY_CHANGED',
+            'message': 'Authorization requirements changed. Reload and confirm the current requirements.',
+        })
     from target_policy import can_start_scan
 
-    if not can_start_scan(request.domain, mode, request.auth is not None):
+    if not local_confirmation and not can_start_scan(request.domain, mode, request.auth is not None):
         raise HTTPException(
             status_code=403,
             detail="Target or scan mode is not approved in the local target registry.",
@@ -211,14 +221,15 @@ def create_scan(request: ScanRequest, http_request: Request, db: Session = Depen
     except ValueError:
         pass
     else:
-        raise HTTPException(status_code=403, detail="IP literal targets are unavailable")
+        if not local_confirmation:
+            raise HTTPException(status_code=403, detail="IP literal targets are unavailable")
     # Hosted-tier gate (routers/auth.py). Default OFF - a no-op for local/
     # single-operator deployments. When ON, BOTH modes require an authenticated,
     # email-verified user; a FULL VAPT scan ADDITIONALLY requires proven
     # ownership of the target (or an authorized subdomain). This block is THE
     # enforcement point - it runs BEFORE any Celery/Modal scanner dispatch, so an
     # unauthorized active scan never reaches nmap/naabu/ZAP/Nuclei/ffuf/Nikto.
-    if settings.REQUIRE_AUTH:
+    if settings.REQUIRE_AUTH or local_confirmation:
         import security
         from routers.verify import user_owns_domain
         # Per-mode rate limit (server-side, Redis).
@@ -233,7 +244,7 @@ def create_scan(request: ScanRequest, http_request: Request, db: Session = Depen
 
         # FULL requires verified target ownership. Return a STRUCTURED response
         # the frontend uses to open target verification and resume the scan.
-        if mode == "full" and not user_owns_domain(db, current_user.id, request.domain):
+        if not local_confirmation and mode == "full" and not user_owns_domain(db, current_user.id, request.domain):
             raise HTTPException(status_code=403, detail={
                 "code": "TARGET_AUTHORIZATION_REQUIRED",
                 "target": request.domain,
@@ -253,7 +264,7 @@ def create_scan(request: ScanRequest, http_request: Request, db: Session = Depen
             )
 
     original_claim_id = None
-    if current_user:
+    if current_user and not local_confirmation:
         from engagements import approve_admission, original_claim_for_admission
         try:
             approve_admission(db, current_user.id, request.domain, mode, request.approval_id)
@@ -274,7 +285,7 @@ def create_scan(request: ScanRequest, http_request: Request, db: Session = Depen
     lock_queue(db)
     # Serialize with approval revocation after any reaper commit. Keep this
     # authorization lock through deduplication/admission INSERT and commit.
-    if current_user:
+    if current_user and not local_confirmation:
         try:
             approve_admission(db, current_user.id, request.domain, mode, request.approval_id, lock=True)
             if mode == "full":
@@ -303,7 +314,7 @@ def create_scan(request: ScanRequest, http_request: Request, db: Session = Depen
         )
     ).first()
 
-    if existing:
+    if existing and not local_confirmation:
         logger.info("Returning existing scan %s for domain %s", existing.id, request.domain)
         return ScanResponse(job_id=existing.id, status=existing.status.value, domain=existing.domain)
 
@@ -358,6 +369,22 @@ def create_scan(request: ScanRequest, http_request: Request, db: Session = Depen
         domain_verification_id=original_claim_id,
         module_statuses={module_id: "queued" for module_id in module_ids_for_mode(mode)},
     )
+    # The policy is immutable per job; changing deployment flags cannot convert
+    # queued managed jobs into locally confirmed jobs.
+    if local_confirmation:
+        from uuid import uuid4
+        from datetime import timezone
+        from engagements import confirmation_digest
+        scan.id = uuid4()
+        scan.approval_id = None
+        scan.domain_verification_id = None
+        scan.authorization_policy = 'operator_confirmation'
+        scan.target_url = request.target_url
+        scan.authorization_confirmed_at = datetime.now(timezone.utc)
+        scan.authorized_modules = module_ids_for_mode(mode)
+        scan.authorization_digest = confirmation_digest(scan)
+    elif current_user:
+        scan.authorization_policy = 'managed'
     # Queue on + slot free => claim the slot now. Queue on + full => leave NULL
     # (waiting). Queue off => NULL and never read (unchanged self-hosted path).
     if settings.HOSTED_QUEUE_ENABLED and not should_queue:
@@ -399,8 +426,14 @@ def get_scan_modules():
     own copy, so they can never drift from what actually runs.
     """
     from tasks.base_task import module_execution_available
-    return ScanModulesResponse(modules=[
-        {**module, "execution_available": module_execution_available(module["id"])}
+    local_confirmation = settings.SCAN_AUTHORIZATION_POLICY == 'operator_confirmation'
+    return ScanModulesResponse(
+        authorization_policy=settings.SCAN_AUTHORIZATION_POLICY,
+        requires_developer_approval=not local_confirmation and settings.REQUIRE_AUTH,
+        requires_domain_verification=not local_confirmation and (settings.REQUIRE_AUTH or settings.REQUIRE_DOMAIN_VERIFICATION),
+        allows_lan_targets=local_confirmation,
+        modules=[
+        {**module, "execution_available": module_execution_available(module["id"]) and (not local_confirmation or module['id'] == 'headers')}
         for module in SCAN_MODULES
     ])
 

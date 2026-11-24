@@ -2,20 +2,10 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import {
-  Bar,
-  BarChart,
-  Cell,
-  ResponsiveContainer,
-  Tooltip as ChartTooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
-import {
   ChevronDown,
   Download,
   ExternalLink,
   Info,
-  Sparkles,
   TriangleAlert,
   X,
 } from 'lucide-react'
@@ -43,16 +33,12 @@ import {
   Panel,
   RiskScoreRing,
   ScrambleText,
-  SchematicCorners,
   SeverityBadge,
   Tooltip,
-  useCountUp,
-  usePrefersReducedMotion,
 } from './ui'
 
 import { EvidenceSupplement } from './evidence-supplement'
 import { ReconTopology } from './recon-topology'
-import { DecorDefs, Motif } from './decor'
 
 interface UiFinding {
   id: number
@@ -129,20 +115,17 @@ export function ReportDashboard({ jobId }: { jobId: string }) {
     setFailed(false)
     try {
       const res = await getFindings(jobId)
+      const findings = (res.findings ?? []).map(mapFinding)
+      const counts = Object.fromEntries(SEVERITY_ORDER.map(severity => [severity, 0])) as Record<Severity, number>
+      for (const finding of findings) counts[finding.severity] += 1
       setData({
         execution: res.module_execution ?? [],
         warning: res.incomplete_modules_warning,
         aiUnavailable: res.ai_unavailable ?? null,
         summary: res.executive_summary || '',
         risk: res.risk_score ?? 0,
-        counts: {
-          Critical: res.total_critical ?? 0,
-          High: res.total_high ?? 0,
-          Medium: res.total_medium ?? 0,
-          Low: res.total_low ?? 0,
-          Informational: res.total_informational ?? 0,
-        },
-        findings: (res.findings ?? []).map(mapFinding),
+        counts,
+        findings,
       })
       // TODO(analytics): `report_generated` is fundamentally a BACKEND event
       // (the PDF is rendered server-side in reports/generator.py). The frontend
@@ -215,7 +198,7 @@ export function ReportDashboard({ jobId }: { jobId: string }) {
             href={reportPdfUrl(jobId)}
             download
             onClick={() => trackEvent('report_downloaded')}
-            className="flex shrink-0 items-center gap-2 rounded-md bg-accent px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-accent/90"
+            className="flex shrink-0 items-center gap-2 rounded-md bg-accent px-4 py-2.5 text-[13px] font-semibold text-on-accent hover:bg-accent/90"
           >
             <Download className="h-4 w-4" strokeWidth={1.8} />
             Download PDF
@@ -224,11 +207,6 @@ export function ReportDashboard({ jobId }: { jobId: string }) {
       </div>
 
       <div className="relative w-full overflow-x-clip">
-      <DecorDefs />
-      {/* Single motif: the topology below is already the page's visual anchor,
-          so a second piece here would compete with it rather than frame it. */}
-      <Motif kind="magnifier" tone="ink" rotate={-9} opacity={0.07}
-        className="left-[2%] top-[26%] hidden h-[250px] w-[250px] 2xl:block" />
       <div className="mx-auto max-w-[1080px] px-6 py-8">
         <EvidenceSupplement key={jobId} scanId={jobId} />
         {failed ? (
@@ -239,44 +217,38 @@ export function ReportDashboard({ jobId }: { jobId: string }) {
             </p>
             <button
               onClick={load}
-              className="rounded-md bg-accent px-4 py-2 text-[13px] font-semibold text-white hover:bg-accent/90"
+              className="rounded-md bg-accent px-4 py-2 text-[13px] font-semibold text-on-accent hover:bg-accent/90"
             >
               Retry
             </button>
           </Panel>
         ) : (
           <>
-            {/* Top: risk ring + stat cards + chart */}
-            <div className="grid gap-5 lg:grid-cols-[280px_1fr]">
-              <Panel className="relative flex items-center justify-center p-6 onus-fade-up">
-                <SchematicCorners />
+            <div className="grid items-stretch gap-5 lg:grid-cols-[240px_1fr]">
+              <Panel className="flex items-center justify-center p-6">
                 {loading || !data ? <RingSkeleton /> : <RiskScoreRing score={data.risk} />}
               </Panel>
-
-              <div className="grid gap-5">
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                  {SEVERITY_ORDER.map((sev, i) =>
-                    loading || !data ? (
-                      <CardSkeleton key={sev} />
-                    ) : (
-                      <StatCard key={sev} severity={sev} count={data.counts[sev]} delay={i * 40} />
-                    ),
-                  )}
-                </div>
-                <Panel className="p-4 onus-fade-up" style={{ animationDelay: '120ms' }}>
-                  <p className="mb-3 text-[11px] uppercase tracking-[0.18em] text-ink-faint">Severity distribution</p>
-                  <SeverityChart counts={data?.counts} />
-                </Panel>
-              </div>
+              <section aria-label="Finding severity summary" className="flex flex-col justify-center border-y border-line py-6">
+                <h2 className="text-[15px] font-semibold text-ink">Recorded findings</h2>
+                {loading || !data ? <p className="mt-4 text-sm text-ink-faint">Loading severity summary?</p> : <>
+                  <p className="mt-1 text-sm text-ink-dim">{data.findings.length} recorded finding{data.findings.length === 1 ? '' : 's'}</p>
+                  <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-5 sm:gap-0">
+                    {SEVERITY_ORDER.map(severity => <div key={severity} className="flex items-baseline justify-between gap-2 sm:block sm:border-l sm:border-line sm:px-4 sm:first:border-l-0 sm:first:pl-0">
+                      <dt className="text-xs text-ink-dim">{severity}</dt>
+                      <dd className="tnum text-xl font-semibold sm:mt-2" style={{color:data.counts[severity] ? SEVERITY[severity].varName : 'var(--color-ink-faint)'}}>{data.counts[severity]}</dd>
+                    </div>)}
+                  </dl>
+                  <p className="mt-6 text-xs leading-relaxed text-ink-faint">{data.findings.length === 0 ? 'No findings were recorded. Check module coverage before interpreting this result.' : 'Counts describe the recorded evidence, not the completeness of the assessment.'}</p>
+                </>}
+              </section>
             </div>
 
             {/* Executive summary - the "written" typography treatment */}
             <div className="mt-5 onus-fade-up" style={{ animationDelay: '160ms' }}>
               <Panel className="p-6">
-                <span className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-accent/30 bg-gradient-to-r from-accent/15 to-[#8b5cf6]/15 px-2.5 py-1 text-[10.5px] font-medium text-accent-soft">
-                  <Sparkles className="h-3 w-3" strokeWidth={1.8} />
+                <h2 className="mb-3 text-[15px] font-semibold text-ink">
                   {data?.aiUnavailable === true ? 'Rule-based summary' : 'Executive summary'}
-                </span>
+                </h2>
                 {loading || !data ? (
                   <div className="space-y-2.5">
                     <div className="h-3.5 w-full animate-pulse rounded bg-raised-2" />
@@ -422,85 +394,6 @@ export function ReportDashboard({ jobId }: { jobId: string }) {
         )}
       </div>
       </div>
-    </div>
-  )
-}
-
-function StatCard({ severity, count, delay }: { severity: Severity; count: number; delay: number }) {
-  const meta = SEVERITY[severity]
-  const reduced = usePrefersReducedMotion()
-  const animated = useCountUp(count, 900)
-  const shown = reduced ? count : Math.round(animated)
-  return (
-    <div
-      className="relative overflow-hidden rounded-lg border border-line bg-panel p-3.5 onus-fade-up"
-      style={{ animationDelay: `${delay}ms` }}
-    >
-      <div className="absolute inset-x-0 top-0 h-[2px]" style={{ backgroundColor: meta.varName }} />
-      <p className="tnum font-mono text-[28px] font-semibold leading-none" style={{ color: meta.varName }}>
-        {shown}
-      </p>
-      <p className="mt-2 text-[11px] font-medium text-ink-dim">{meta.label}</p>
-    </div>
-  )
-}
-
-function SeverityChart({ counts }: { counts?: Record<Severity, number> }) {
-  const data = SEVERITY_ORDER.map((s) => ({
-    name: SEVERITY[s].short,
-    sev: s,
-    value: counts ? counts[s] : 0,
-    color: SEVERITY[s].varName,
-  }))
-  return (
-    <div className="h-[180px] w-full">
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 6, right: 6, left: 0, bottom: 0 }}>
-          <defs>
-            {SEVERITY_ORDER.map((s) => (
-              <linearGradient key={s} id={`grad-${s}`} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={SEVERITY[s].varName} stopOpacity={0.95} />
-                <stop offset="100%" stopColor={SEVERITY[s].varName} stopOpacity={0.45} />
-              </linearGradient>
-            ))}
-          </defs>
-          <XAxis
-            dataKey="name"
-            axisLine={false}
-            tickLine={false}
-            tick={{ fill: 'var(--color-ink-faint)', fontSize: 11 }}
-          />
-          <YAxis
-            allowDecimals={false}
-            axisLine={false}
-            tickLine={false}
-            tick={{ fill: 'var(--color-ink-faint)', fontSize: 11 }}
-            width={44}
-          />
-          <ChartTooltip
-            cursor={{ fill: 'rgba(255,255,255,0.03)' }}
-            content={({ active, payload }) => {
-              if (!active || !payload || !payload.length) return null
-              const p = payload[0].payload as { sev: Severity; value: number }
-              return (
-                <div className="rounded-md border border-line-strong bg-raised px-3 py-2 text-[12px]">
-                  <span className="font-medium" style={{ color: SEVERITY[p.sev].varName }}>
-                    {p.sev}
-                  </span>
-                  <span className="ml-2 text-ink-dim">
-                    {p.value} finding{p.value === 1 ? '' : 's'}
-                  </span>
-                </div>
-              )
-            }}
-          />
-          <Bar dataKey="value" radius={[3, 3, 0, 0]} animationDuration={900}>
-            {data.map((d) => (
-              <Cell key={d.sev} fill={`url(#grad-${d.sev})`} />
-            ))}
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
     </div>
   )
 }
@@ -659,9 +552,6 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
   return <p className="text-[10.5px] font-medium uppercase tracking-[0.16em] text-ink-faint">{children}</p>
 }
 
-function CardSkeleton() {
-  return <div className="h-[84px] animate-pulse rounded-lg border border-line bg-panel" />
-}
 function RingSkeleton() {
   return <div className="h-[188px] w-[188px] animate-pulse rounded-full border-[9px] border-raised-2" />
 }

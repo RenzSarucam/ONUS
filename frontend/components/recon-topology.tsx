@@ -493,7 +493,7 @@ export function ReconTopology({
             a floating card near an edge node would overflow the panel on narrow
             viewports, and this stays put for keyboard users too. */}
         {detail && (
-          <div className="pointer-events-none absolute left-3 top-3 max-w-[260px] rounded-[6px] border-2 border-border bg-panel p-3.5 shadow-[3px_3px_0_var(--color-ink)]">
+          <div className="pointer-events-none absolute left-3 top-3 max-w-[260px] rounded-[6px] border-2 border-border bg-panel p-3.5 shadow-lg">
             <p className="break-all font-mono text-[12.5px] font-bold text-ink">{detail.host}</p>
             <dl className="mt-2 space-y-1 text-[11.5px]">
               <Row k="Role" v={detail.role === 'apex' ? 'Apex domain' : 'Subdomain'} />
@@ -544,7 +544,7 @@ function NodeBadge({ role }: { role: 'apex' | 'subdomain' }) {
       className="relative flex h-10 w-10 items-center justify-center rounded-full border-2 border-border"
       style={{
         background: role === 'apex' ? 'var(--color-lime)' : 'var(--color-mint)',
-        boxShadow: '3px 3px 0 var(--color-ink)',
+        boxShadow: 'var(--shadow-hard)',
       }}
     />
   )

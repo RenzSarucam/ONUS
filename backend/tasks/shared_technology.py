@@ -33,6 +33,11 @@ def derive(parent, scan_id, domain):
         envelope = build_module_result("tech_fingerprint", findings, status="success")
         envelope.update(request_count=0, request_budget=0)
         return envelope
+    except PermissionError as exc:
+        from tasks.dispatch import ExecutionUnavailable
+        if isinstance(exc, ExecutionUnavailable):
+            return build_module_result('tech_fingerprint', [], status='skipped', error=str(exc))
+        return build_module_result("tech_fingerprint", [], status="failed", error="Shared observation refused")
     except Exception:
         return build_module_result("tech_fingerprint", [], status="failed", error="Shared observation refused")
 

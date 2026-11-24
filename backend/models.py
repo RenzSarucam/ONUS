@@ -74,6 +74,11 @@ class Scan(Base):
     domain = Column(String(255), nullable=False)
     status = Column(SAEnum(ScanStatus), nullable=False, default=ScanStatus.queued)
     authorized = Column(Boolean, nullable=False, default=False)
+    authorization_policy = Column(String(32), nullable=True)
+    target_url = Column(Text, nullable=True)
+    authorization_confirmed_at = Column(DateTime(timezone=True), nullable=True)
+    authorized_modules = Column(JSONB, nullable=True)
+    authorization_digest = Column(String(64), nullable=True)
     # NULL marks legacy jobs whose credential intent cannot be reconstructed.
     credentialed = Column(Boolean, nullable=True)
     # 'quick' (passive-only profile) | 'full' (all 8 active modules). Default

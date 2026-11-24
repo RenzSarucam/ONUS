@@ -154,7 +154,7 @@ def resolve_public_ips(host: str) -> list[str]:
         ip = None
 
     if ip is not None:
-        if _ip_is_disallowed(str(ip)):
+        if _ip_is_disallowed(str(ip)) and not _operator_addresses_allowed(host, [str(ip)]):
             raise SsrfBlocked(
                 f"{host} is a non-public address"
             )
@@ -190,7 +190,7 @@ def resolve_public_ips(host: str) -> list[str]:
     if bad or host == "juiceshop.test":
         # Only the explicitly authorized Docker lab target
         # may pass the private-address check.
-        if not _allow_exact_juice_shop_lab(host, ips):
+        if not _operator_addresses_allowed(host, ips) and not _allow_exact_juice_shop_lab(host, ips):
             raise SsrfBlocked(
                 f"{host} resolves to non-public "
                 f"address(es): {', '.join(bad)}"
@@ -213,8 +213,10 @@ _job_scope = ContextVar("scan_target_scope", default=None)
 
 
 @contextmanager
-def scan_transport_scope(host, mode, still_authorized):
-    token = _job_scope.set((host, mode, still_authorized))
+def scan_transport_scope(host, mode, still_authorized, *, target=None):
+    if target is not None and target.host != host:
+        raise SsrfBlocked('Target scope mismatch')
+    token = _job_scope.set((host, mode, still_authorized, target))
     try:
         yield
     finally:
@@ -223,9 +225,30 @@ def scan_transport_scope(host, mode, still_authorized):
 
 def require_transport_scope(host):
     scope = _job_scope.get()
-    if scope is None or scope[0] != host or not can_start_scan(host, scope[1]) or not scope[2]():
+    if scope is None or scope[0] != host or (scope[3] is None and not can_start_scan(host, scope[1])) or not scope[2]():
         raise SsrfBlocked("No matching target approval")
     return scope[1]
+
+
+def _operator_addresses_allowed(host, addresses):
+    scope = _job_scope.get()
+    if scope is None or scope[0] != host or scope[3] is None:
+        return False
+    require_transport_scope(host)
+    from target_policy import operator_address_allowed
+    try:
+        confirmed_ip = ipaddress.ip_address(scope[3].host)
+    except ValueError:
+        return False
+    return bool(addresses) and all(ipaddress.ip_address(ip) == confirmed_ip and operator_address_allowed(ip) for ip in addresses)
+
+
+def scoped_target_url(host):
+    scope = _job_scope.get()
+    if scope is not None and scope[3] is not None:
+        require_transport_scope(host)
+        return scope[3].url
+    return f"{'http' if host == 'juiceshop.test' else 'https'}://{host}"
 
 
 def checked_origin(url):
@@ -235,6 +258,13 @@ def checked_origin(url):
         raise SsrfBlocked("Invalid destination authority")
     if parsed.scheme not in ("https", "http"):
         raise SsrfBlocked("Invalid destination protocol")
+    scope = _job_scope.get()
+    if scope is not None and scope[3] is not None:
+        from scan_target import target_allows_url
+        require_transport_scope(host)
+        if not target_allows_url(scope[3], url):
+            raise SsrfBlocked('Destination outside confirmed URL scope')
+        return parsed.scheme, host, parsed.port or (443 if parsed.scheme == 'https' else 80)
     if parsed.scheme == "http" and (host != "juiceshop.test" or os.getenv("ONUS_LOCAL_LAB_JUICESHOP") != "1"):
         raise SsrfBlocked("Plain HTTP restricted to the local lab")
     default_port = 443 if parsed.scheme == "https" else 80
@@ -267,7 +297,9 @@ class _PinnedPoolAdapter(HTTPAdapter):
         host = origin[1]
 
         if host:
-            request.headers["Host"] = host
+            host_header = f'[{host}]' if ':' in host else host
+            default_port = 443 if origin[0] == 'https' else 80
+            request.headers["Host"] = host_header if origin[2] == default_port else f'{host_header}:{origin[2]}'
 
         return super().send(request, **kwargs)
 

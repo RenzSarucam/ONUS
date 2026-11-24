@@ -1,8 +1,10 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pathlib import Path
+from typing import Literal
 
 
 class Settings(BaseSettings):
+    SCAN_AUTHORIZATION_POLICY: Literal['managed', 'operator_confirmation'] = 'managed'
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -14,6 +16,8 @@ class Settings(BaseSettings):
     REDIS_URL_FILE: str = ""
     OLLAMA_URL: str = "http://localhost:11434"
     SECRET_KEY: str = "change-me-in-production"
+    # Optional report preparer; this attributes the assessment, not the source code.
+    REPORT_PREPARED_BY: str = ""
     ALLOWED_HOSTS: str = "localhost,127.0.0.1"
     # Every supported deployment requires verified operators and strong secrets.
     # Explicit production or secure-cookie signals also select exposed posture.

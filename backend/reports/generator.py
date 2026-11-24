@@ -3,6 +3,7 @@ import os
 import re
 from datetime import datetime, timezone
 
+from config import settings
 from reports.sanitization import sanitize_report
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -105,6 +106,7 @@ def generate_pdf(scan, analysis: dict, store_in_db: bool = True) -> bytes:
     is_quick = getattr(scan, 'scan_type', 'full') == 'quick'
     context = {
         'report_id':       str(scan.id),
+        'prepared_by':     settings.REPORT_PREPARED_BY.strip(),
         'review_limits':   'Review limitations: Findings reflect recorded module coverage. '
                            'Skipped, failed and unsupported checks require further assessment. '
                            'Evidence redaction covers recognized credential and email formats. '

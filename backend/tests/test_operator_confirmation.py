@@ -1,0 +1,183 @@
+from uuid import UUID
+import pytest
+
+from tests.test_engagement_api import scope_env
+
+
+@pytest.fixture
+def local(scope_env, monkeypatch):
+    from config import settings
+    monkeypatch.setattr(settings, 'SCAN_AUTHORIZATION_POLICY', 'operator_confirmation', raising=False)
+    return scope_env
+
+
+@pytest.mark.parametrize('mode', ['quick', 'full'])
+def test_local_submission_records_exact_confirmation_without_approval(local, mode):
+    from models import Scan
+    response = local.client.post('/api/scan', json={'domain': 'http://192.168.1.20:8080/App/', 'authorization_policy': 'operator_confirmation', 'authorized': True, 'mode': mode})
+    assert response.status_code == 202, response.text
+    scan = local.db.get(Scan, UUID(response.json()['job_id']))
+    assert scan.domain == '192.168.1.20'
+    assert scan.target_url == 'http://192.168.1.20:8080/App/'
+    assert scan.authorization_policy == 'operator_confirmation'
+    assert scan.authorization_confirmed_at is not None
+    assert scan.user_id == local.owners[0].id
+    assert scan.approval_id is None and scan.domain_verification_id is None
+    assert set(scan.authorized_modules) == (set(['headers', 'ssl_tls', 'tech_fingerprint']) if mode == 'quick' else set(['recon', 'headers', 'ssl_tls', 'tech_fingerprint', 'owasp', 'nuclei', 'enumeration', 'webscan']))
+
+
+def test_each_confirmation_creates_a_distinct_scan(local):
+    body = {'domain': 'fixture.example', 'authorization_policy': 'operator_confirmation', 'authorized': True, 'mode': 'quick'}
+    first, second = [local.client.post('/api/scan', json=body) for _ in range(2)]
+    assert first.status_code == second.status_code == 202
+    assert first.json()['job_id'] != second.json()['job_id']
+
+
+@pytest.mark.parametrize('host', ['127.0.0.1', '169.254.169.254', '0.0.0.0', '224.0.0.1', 'localhost', 'foo.localhost', '[::1]', '[::ffff:127.0.0.1]', '100.64.0.1'])
+def test_local_still_rejects_forbidden_destinations(local, host):
+    response = local.client.post('/api/scan', json={'domain': f'http://{host}/', 'authorization_policy': 'operator_confirmation', 'authorized': True})
+    assert response.status_code in (403, 422)
+
+
+def test_local_requires_checked_and_verified_operator_even_when_auth_flag_off(local, monkeypatch):
+    from config import settings
+    monkeypatch.setattr(settings, 'REQUIRE_AUTH', False)
+    body = {'domain': 'fixture.example', 'authorization_policy': 'operator_confirmation', 'authorized': False}
+    assert local.client.post('/api/scan', json=body).status_code == 403
+    body['authorized'] = True
+    local.owners[0].email_verified = False
+    local.db.commit()
+    assert local.client.post('/api/scan', json=body).status_code == 403
+    local.client.cookies.clear()
+    assert local.client.post('/api/scan', json=body).status_code == 401
+
+
+def test_capabilities_describe_local_policy(local):
+    caps = local.client.get('/api/scan/modules').json()
+    assert caps['authorization_policy'] == 'operator_confirmation'
+    assert caps['requires_operator_confirmation'] is True
+    assert caps['requires_developer_approval'] is False
+    assert caps['requires_domain_verification'] is False
+    assert caps['allows_lan_targets'] is True
+
+
+def confirmed_scan(local):
+    from models import Scan
+    response = local.client.post('/api/scan', json={'domain': 'http://192.168.1.20:8080/App/', 'authorization_policy': 'operator_confirmation', 'authorized': True, 'mode': 'quick'})
+    assert response.status_code == 202, response.text
+    scan = local.db.get(Scan, UUID(response.json()['job_id']))
+    scan.status = 'running'
+    local.db.commit()
+    return scan
+
+
+def test_persisted_policy_survives_deployment_change_and_rechecks_consent(local, monkeypatch):
+    from tasks.dispatch import require_scan_scope
+    from config import settings
+    scan = confirmed_scan(local)
+    monkeypatch.setattr(settings, 'SCAN_AUTHORIZATION_POLICY', 'managed')
+    require_scan_scope(local.db, scan, scan.domain, None)
+    scan.target_url = 'http://192.168.1.20:8080/admin/'
+    with pytest.raises(PermissionError):
+        require_scan_scope(local.db, scan, scan.domain, None)
+
+
+@pytest.mark.parametrize('change', ['modules', 'time', 'owner', 'unchecked', 'unknown_policy'])
+def test_modified_confirmation_cannot_authorize_execution(local, change):
+    from tasks.dispatch import require_scan_scope
+    scan = confirmed_scan(local)
+    if change == 'modules': scan.authorized_modules = ['headers']
+    if change == 'time': scan.authorization_confirmed_at = None
+    if change == 'owner': scan.user_id = local.owners[1].id
+    if change == 'unchecked': scan.authorized = False
+    if change == 'unknown_policy': scan.authorization_policy = 'unknown'
+    with pytest.raises(PermissionError):
+        require_scan_scope(local.db, scan, scan.domain, None)
+
+
+def test_local_transport_checks_url_and_all_dns_answers_before_connecting(monkeypatch):
+    from net_guard import scan_transport_scope, checked_origin, resolve_public_ips, SsrfBlocked
+    from scan_target import parse_scan_target
+    target = parse_scan_target('http://192.168.1.20:8080/App/')
+    with scan_transport_scope(target.host, 'quick', lambda: True, target=target):
+        assert checked_origin(target.url) == ('http', '192.168.1.20', 8080)
+        monkeypatch.setattr('socket.getaddrinfo', lambda *a: [(2, 1, 6, '', ('192.168.1.20', 0))])
+        assert resolve_public_ips(target.host) == ['192.168.1.20']
+        for url in ['http://192.168.1.20:8080/Other', 'http://192.168.1.20:8081/App/', 'https://192.168.1.20:8080/App/', 'http://other.example:8080/App/']:
+            with pytest.raises(SsrfBlocked): checked_origin(url)
+    with scan_transport_scope(target.host, 'quick', lambda: False, target=target):
+        with pytest.raises(SsrfBlocked): checked_origin(target.url)
+
+
+@pytest.mark.parametrize('answers', [['192.168.1.20'], ['93.184.216.34','192.168.1.20'], ['93.184.216.34','169.254.169.254'], ['::ffff:192.168.1.20']])
+def test_hostname_confirmation_never_grants_unconfirmed_lan_addresses(monkeypatch, answers):
+    from net_guard import scan_transport_scope, resolve_public_ips, SsrfBlocked
+    from scan_target import parse_scan_target
+    target = parse_scan_target('https://fixture.example/')
+    monkeypatch.setattr('socket.getaddrinfo', lambda *a: [(2, 1, 6, '', (ip, 0)) for ip in answers])
+    with scan_transport_scope(target.host, 'quick', lambda: True, target=target):
+        with pytest.raises(SsrfBlocked): resolve_public_ips(target.host)
+
+
+def test_local_leases_cannot_run_host_only_tools_outside_url_scope(local):
+    from contained_leases import _authorize
+    scan = confirmed_scan(local)
+    with pytest.raises(PermissionError):
+        _authorize(local.db, scan, 'nuclei')
+
+
+def test_dispatched_headers_uses_persisted_url_and_cancel_stops_execution(local, monkeypatch):
+    from sqlalchemy.orm import Session
+    from requests import Response
+    from tasks.dispatch import dispatch_scan
+    from tasks.base_task import build_module_result
+    import net_guard
+    scan = confirmed_scan(local)
+    scan_id, host = scan.id, scan.domain
+    monkeypatch.setattr('database.SessionLocal', lambda: Session(local.db.bind))
+    observed = []
+    def get(url, **kwargs):
+        assert net_guard.checked_origin(url) == ('http', '192.168.1.20', 8080)
+        observed.append(url)
+        response = Response()
+        response.status_code, response.url = 200, url
+        response._content, response._content_consumed = b'', True
+        return response
+    monkeypatch.setattr('net_guard.guarded_get', get)
+    assert dispatch_scan('headers', scan_id, host)['status'] == 'success'
+    assert observed == ['http://192.168.1.20:8080/App/']
+    assert dispatch_scan('ssl_tls', scan_id, host)['status'] == 'skipped'
+    scan.status = 'cancelled'
+    local.db.commit()
+    assert dispatch_scan('headers', scan_id, host)['status'] == 'failed'
+    assert len(observed) == 1
+
+
+def test_confirmation_is_bound_to_the_original_scan_id(local):
+    from engagements import require_scan_authorization
+    from uuid import uuid4
+    scan = confirmed_scan(local)
+    scan.id = uuid4()
+    with pytest.raises(PermissionError): require_scan_authorization(local.db, scan)
+
+
+def test_stale_displayed_policy_is_not_silently_changed(local):
+    body = {'domain': 'fixture.example', 'authorized': True, 'mode': 'quick', 'authorization_policy': 'managed'}
+    response = local.client.post('/api/scan', json=body)
+    assert response.status_code == 409
+    assert response.json()['detail']['code'] == 'AUTHORIZATION_POLICY_CHANGED'
+    body.pop('authorization_policy')
+    assert local.client.post('/api/scan', json=body).status_code == 409
+
+
+def test_unsupported_shared_technology_remains_skipped_in_task_wrapper(local, monkeypatch):
+    from sqlalchemy.orm import Session
+    from tasks.headers import run_headers
+    scan = confirmed_scan(local)
+    monkeypatch.setattr('database.SessionLocal', lambda: Session(local.db.bind))
+    monkeypatch.setenv('ONUS_SHARED_TECH','1')
+    monkeypatch.setenv('ONUS_APPROVED_HTTP','1')
+    monkeypatch.setattr('tasks.headers.update_module_status', lambda *a, **kw: None)
+    monkeypatch.setattr('tasks.dispatch.dispatch_scan', lambda *a: {'module':'headers','status':'success','findings':[]})
+    result = run_headers.run(scan.id, scan.domain)
+    assert result['shared_technology']['status'] == 'skipped'

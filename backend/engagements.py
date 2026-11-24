@@ -42,6 +42,53 @@ def approve_admission(db, user_id, domain, mode, approval_id, *, lock=False):
     require_scan_approval(db, scope, lock=lock)
 
 
+def confirmation_digest(scan):
+    """Bind every consent field; never accept a changed target under old consent."""
+    import hashlib
+    import hmac
+    import json
+    from config import settings
+    body = json.dumps([str(scan.id), str(scan.user_id), scan.domain, scan.target_url, scan.scan_type,
+        scan.authorized_modules, _utc(scan.authorization_confirmed_at).isoformat(),
+        scan.authorization_policy], separators=(',', ':'))
+    return hmac.new(settings.SECRET_KEY.encode(), body.encode(), hashlib.sha256).hexdigest()
+
+
+def require_scan_authorization(db, scan, *, lock=False):
+    from config import settings
+    policy = getattr(scan, 'authorization_policy', None)
+    if policy in (None, 'managed'):
+        if settings.REQUIRE_AUTH or policy == 'managed':
+            require_scan_approval(db, scan, lock=lock)
+            if scan.scan_type == 'full':
+                require_original_claim(db, scan)
+        return
+    if policy != 'operator_confirmation':
+        raise PermissionError('Unknown scan authorization policy')
+    import hmac
+    from models import User
+    from security import operator_allowed
+    from scan_target import parse_scan_target
+    from target_policy import validate_operator_host
+    from tasks.base_task import module_ids_for_mode
+    try:
+        owner = db.get(User, scan.user_id, populate_existing=True) if scan.user_id else None
+        target = parse_scan_target(scan.target_url)
+        validate_operator_host(target.host)
+        if (not owner or not owner.email_verified or not operator_allowed(owner.email)
+                or scan.authorized is not True or scan.credentialed is not False
+                or scan.approval_id is not None or scan.domain_verification_id is not None
+                or target.host != scan.domain or target.url != scan.target_url
+                or scan.scan_type not in ('quick', 'full')
+                or scan.authorized_modules != module_ids_for_mode(scan.scan_type)
+                or _utc(scan.authorization_confirmed_at) > datetime.now(timezone.utc)
+                or not isinstance(scan.authorization_digest, str)
+                or not hmac.compare_digest(scan.authorization_digest, confirmation_digest(scan))):
+            raise PermissionError('Invalid original operator confirmation')
+    except (ValueError, TypeError, AttributeError):
+        raise PermissionError('Invalid original operator confirmation') from None
+
+
 def require_original_claim(db, scan):
     """Revalidate the exact original claim, never substitute a later verification."""
     from models import DomainVerification

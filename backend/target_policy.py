@@ -6,6 +6,34 @@ from datetime import datetime, timezone
 TARGET_FILE = Path("/app/backend/approved_targets.json")
 
 
+def operator_address_allowed(address):
+    """Public addresses or intentional RFC1918 LANs, never special destinations."""
+    from net_guard import _ip_is_disallowed, _EXTRA_BLOCKED
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    if not _ip_is_disallowed(str(ip)):
+        return True
+    return (ip.version == 4 and any(ip in ipaddress.ip_network(net) for net in
+            ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
+            and not (ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
+            and not any(ip in net for net in _EXTRA_BLOCKED))
+
+
+def validate_operator_host(host):
+    if host == 'localhost' or host.endswith('.localhost'):
+        raise ValueError('Localhost is not a scan target')
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        if '.' not in host:
+            raise ValueError('A domain name or IP address is required')
+    else:
+        if not operator_address_allowed(host):
+            raise ValueError('Forbidden destination')
+
+
 def get_target(host, *, registry=None):
     if not isinstance(host, str) or not host.strip().rstrip("."):
         return None

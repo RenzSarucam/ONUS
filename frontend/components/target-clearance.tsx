@@ -109,20 +109,20 @@ function ClearanceForm({ target, onVerified, onClose }: ClearanceProps) {
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-[440px] rounded-[10px] px-7 py-7 backdrop-blur-xl"
-        style={{ background: 'rgba(3,3,7,0.85)', border: '1px solid rgba(0,240,255,0.12)' }}
+        style={{ background: 'var(--color-panel)', border: '1px solid color-mix(in srgb, var(--color-accent) 12%, transparent)' }}
       >
         {done ? (
           <div className="py-6 text-center">
             <div
               className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full"
-              style={{ background: 'rgba(0,240,255,0.1)', border: '1px solid rgba(0,240,255,0.4)' }}
+              style={{ background: 'rgba(0,240,255,0.1)', border: '1px solid color-mix(in srgb, var(--color-accent) 40%, transparent)' }}
             >
-              <span style={{ color: '#00F0FF', fontSize: 22 }}>✓</span>
+              <span style={{ color: 'var(--color-accent)', fontSize: 22 }}>✓</span>
             </div>
             <h2 className="font-display text-[14px] font-600 uppercase tracking-[0.16em] text-white">
               Target Authorized
             </h2>
-            <p className="mt-2 font-mono text-[12px]" style={{ color: '#00F0FF' }}>
+            <p className="mt-2 font-mono text-[12px]" style={{ color: 'var(--color-accent)' }}>
               OWNERSHIP VERIFIED
             </p>
             <p className="mt-1 font-mono text-[11px] text-white/75">Resuming your scan…</p>
@@ -137,7 +137,7 @@ function ClearanceForm({ target, onVerified, onClose }: ClearanceProps) {
             </p>
             <div className="mt-4 mb-4">
               <span className="font-mono text-[11px] uppercase tracking-wider text-white/75">Target</span>
-              <div className="mt-1 font-mono text-[15px]" style={{ color: '#00F0FF' }}>{target}</div>
+              <div className="mt-1 font-mono text-[15px]" style={{ color: 'var(--color-accent)' }}>{target}</div>
             </div>
 
             <ErrorText>{error}</ErrorText>
@@ -152,8 +152,8 @@ function ClearanceForm({ target, onVerified, onClose }: ClearanceProps) {
                   className="flex-1 rounded-[5px] px-2 py-1.5 font-mono text-[11px] uppercase tracking-wider transition-colors"
                   style={
                     method === m
-                      ? { background: 'rgba(0,240,255,0.12)', border: '1px solid rgba(0,240,255,0.4)', color: '#00F0FF' }
-                      : { border: '1px solid rgba(255,255,255,0.06)', color: 'rgba(255,255,255,0.4)' }
+                      ? { background: 'color-mix(in srgb, var(--color-accent) 12%, transparent)', border: '1px solid color-mix(in srgb, var(--color-accent) 40%, transparent)', color: 'var(--color-accent)' }
+                      : { border: '1px solid rgba(255,255,255,0.06)', color: 'var(--color-ink-faint)' }
                   }
                 >
                   {m === 'meta_tag' ? 'Meta Tag · Recommended' : 'HTTP File'}
