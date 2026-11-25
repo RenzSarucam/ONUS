@@ -1,5 +1,11 @@
 # ONUS remediation status — 20 November 2026
 
+**Current local runtime, 25 November:** bounded operator-confirmed Full scanning
+is activated with all eight module capabilities. Browser-to-PDF acceptance,
+data preservation, partial coverage and the earlier unproven Nikto refusal are
+recorded in [Full runtime continuation](FULL_RUNTIME_2026-11-25.md). The dated
+snapshots below remain historical; production readiness is not claimed.
+
 Source baseline for Docker verification: `982294a5032f95878dfdddbad08cc7002756c813`, branch `main`.
 The earlier remediation was committed before this Docker session. New runtime/test fixes remain uncommitted; no commit, push or deployment was performed in this verification. `ONUS_FULL_CODEBASE_AUDIT.md` remains the historical audit baseline.
 

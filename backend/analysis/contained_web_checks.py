@@ -8,6 +8,7 @@ import ipaddress
 import json
 import re
 from urllib.parse import unquote, urlsplit
+from http_limits import MAX_HTTP_BODY_BYTES
 
 
 _HOST = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$")
@@ -50,7 +51,7 @@ def _response(fetch, path):
     status, headers, body = value["status"], value["headers"], value["body"]
     if type(status) is not int or not 100 <= status <= 599:
         raise ValueError("Invalid response status")
-    if not isinstance(body, bytes) or len(body) > 65536:
+    if not isinstance(body, bytes) or len(body) > MAX_HTTP_BODY_BYTES:
         raise ValueError("Invalid response body")
     if not isinstance(headers, dict) or len(headers) > 64:
         raise ValueError("Invalid response headers")

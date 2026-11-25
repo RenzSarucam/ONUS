@@ -204,6 +204,20 @@ def test_identical_observations_can_correspond_to_repeated_tool_requests():
     assert len(parse_nuclei(nuclei(), DOMAIN, ORIGIN, [observation(), observation()])) == 1
 
 
+@pytest.mark.parametrize('csp', [False, True])
+def test_csp_check_accepts_changing_bodies_only_when_header_evidence_agrees(csp):
+    headers = {'content-type':'text/html', **({'content-security-policy':'present'} if csp else {})}
+    observations = [observation(headers=headers), observation(headers=headers, sha256='b'*64, length=19)]
+    result = parse_nuclei(nuclei(), DOMAIN, ORIGIN, observations)
+    assert len(result) == (0 if csp else 1)
+
+
+def test_ffuf_still_refuses_ambiguous_body_fingerprints():
+    with pytest.raises(ValueError):
+        parse_ffuf(ffuf(), DOMAIN, ORIGIN,
+                   responses()+[observation('/admin',sha256='b'*64)], ['/admin'], BASELINE)
+
+
 def test_excessively_nested_json_is_rejected_without_recursion_error():
     with pytest.raises(ValueError):
         parse_ffuf(b'{"results":' + b"[" * 2000 + b"]" * 2000 + b"}", DOMAIN,

@@ -16,11 +16,13 @@ import sys
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 DIGEST = re.compile(r"sha256:[a-f0-9]{64}\Z")
 IDENTITY = re.compile(r"[a-f0-9]{12,64}\Z")
+MAX_PARALLEL_JOBS = 3
 
 
 def validate_config(config):
@@ -104,13 +106,18 @@ def lease(config, action, body=None):
     return json.loads(result.stdout)
 
 
-def verify_host(config):
+def verify_local_engine():
+    """Refuse remote endpoints before any operator-owned resource mutation."""
     if os.getenv("DOCKER_HOST"):
         raise ValueError("Use an explicitly selected local Docker context")
     context_name = docker("context", "show").stdout.decode().strip()
     context = json.loads(docker("context", "inspect", context_name).stdout)[0]
     if not context["Endpoints"]["docker"]["Host"].startswith(("unix:///", "npipe:////./pipe/")):
         raise ValueError("Local Docker endpoint required")
+
+
+def verify_host(config):
+    verify_local_engine()
     worker = json.loads(docker("inspect", config["worker"]).stdout)[0]
     labels = worker["Config"].get("Labels") or {}
     if (not worker["State"]["Running"] or labels.get("com.docker.compose.project") != config["project"]
@@ -265,6 +272,13 @@ def execute(config, request):
                 else:
                     values = parse_web_output(tool, raw, job["domain"], "http://127.0.0.1:8080", observations)
                 for finding in values:
+                    if job.get('target_url') is not None:
+                        from urllib.parse import urlsplit
+                        upstream_path = urlsplit(job['target_url']).path or '/'
+                        if module == 'nuclei' or finding.get('details', {}).get('path') == '/':
+                            finding['details'] = {**finding.get('details', {}), 'path': upstream_path}
+                            finding['evidence'] = finding.get('evidence', '').replace(
+                                'Approved path /;', f'Approved path {upstream_path};')
                     finding.update(source="live_contained_tool", scan_id=job["scan_id"])
                 findings.extend(values)
                 statuses[tool] = "success"
@@ -285,6 +299,25 @@ def execute(config, request):
         raise
 
 
+def dispatch_pending(config, executor, active):
+    """Keep short tool jobs moving while a bounded Web Scan is in flight."""
+    completed = []
+    for request_id, (request, future) in list(active.items()):
+        if future.done():
+            accepted = future.result()
+            del active[request_id]
+            completed.append({"scan_id": request["scan_id"], "module": request["module"],
+                              "processed": isinstance(accepted, dict) and accepted.get("finished") is True})
+    if len(active) < MAX_PARALLEL_JOBS:
+        for request in lease(config, "pending"):
+            request_id = request["request_id"]
+            if request_id not in active:
+                active[request_id] = (request, executor.submit(execute, config, request))
+            if len(active) >= MAX_PARALLEL_JOBS:
+                break
+    return completed
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, type=Path)
@@ -295,13 +328,14 @@ def main():
             raise ValueError("Broker config too large")
         config = validate_config(json.loads(args.config.read_text(encoding="utf-8-sig")))
         verify_host(config)
-        while True:
-            for request in lease(config, "pending"):
-                execute(config, request)
-                print(json.dumps({"scan_id": request["scan_id"], "module": request["module"], "processed": True}), flush=True)
-            if args.once:
-                return 0
-            time.sleep(1)
+        with ThreadPoolExecutor(max_workers=MAX_PARALLEL_JOBS) as executor:
+            active = {}
+            while True:
+                for result in dispatch_pending(config, executor, active):
+                    print(json.dumps(result), flush=True)
+                if args.once and not active:
+                    return 0
+                time.sleep(.25)
     except Exception:
         print("Contained broker refused or failed; no unguarded fallback was enabled.", file=sys.stderr)
         return 1

@@ -1,5 +1,12 @@
 # ONUS local review candidate
 
+**Local update, 25 November 2026:** the owner's installation now exposes all eight
+Full scan modules using the bounded contained-tool profile. HTTPS browser
+submission, persisted findings and PDF download passed; existing accounts and
+reports were preserved. Web Scan/OWASP remain partial, and an earlier Nikto
+refusal is disclosed in [the current runtime record](docs/FULL_RUNTIME_2026-11-25.md).
+The historical snapshots below do not describe the latest local activation.
+
 Operator-confirmed scanning is available for an owner's local installation with
 `SCAN_AUTHORIZATION_POLICY=operator_confirmation` on the API and worker. Verified
 operator login and a fresh authorization checkbox remain required. The form

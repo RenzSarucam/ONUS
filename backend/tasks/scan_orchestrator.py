@@ -485,13 +485,29 @@ def _incomplete_modules_warning(module_execution: list) -> Optional[str]:
     a failed/timed-out module is actively misleading about the target's
     security posture (ARCHITECTURE.md Section 4.4).
     """
-    incomplete = [m for m in module_execution if m.get('status') != 'success']
-    if not incomplete:
-        return None
-    return (
-        f'Note: {len(incomplete)} of {len(module_execution)} scan modules did not '
-        f'complete successfully. Results may be incomplete - see Technical Appendix.'
-    )
+    failed, partial, skipped, not_applicable, tool_failures = [], [], [], [], []
+    for module in module_execution:
+        name, status = module.get('module', 'unknown'), module.get('status')
+        if status == 'partial':
+            partial.append(name)
+        elif status == 'skipped':
+            if name == 'ssl_tls' and module.get('error') == 'TLS not applicable to an HTTP target':
+                not_applicable.append('ssl_tls (HTTP target)')
+            else:
+                skipped.append(name)
+        elif status != 'success':
+            failed.append(name)
+        errors = [tool for tool, state in (module.get('tool_statuses') or {}).items()
+                  if state != 'success']
+        if errors:
+            tool_failures.append(f"{name} ({', '.join(errors)})")
+    parts = []
+    for label, names in [('Failed or unfinished modules', failed), ('Failed tools', tool_failures),
+                         ('Limited coverage', partial), ('Not applicable', not_applicable),
+                         ('Skipped modules', skipped)]:
+        if names:
+            parts.append(f"{label}: {', '.join(names)}.")
+    return ' '.join(parts) or None
 
 
 def _score_and_describe(aggregated: dict, domain: str) -> dict:

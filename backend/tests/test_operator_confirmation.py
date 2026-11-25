@@ -61,6 +61,15 @@ def test_capabilities_describe_local_policy(local):
     assert caps['allows_lan_targets'] is True
 
 
+@pytest.mark.parametrize('accepted', [False, True])
+def test_local_capabilities_reflect_contained_runtime_acceptance(local, monkeypatch, accepted):
+    from tasks import base_task
+    monkeypatch.setattr(base_task, 'module_execution_available', lambda module: accepted)
+    modules = {module['id']: module for module in local.client.get('/api/scan/modules').json()['modules']}
+    for module in ('nuclei', 'enumeration', 'webscan'):
+        assert modules[module]['execution_available'] is accepted
+
+
 def confirmed_scan(local, mode='quick'):
     from models import Scan
     response = local.client.post('/api/scan', json={'domain': 'http://192.168.1.20:8080/App/', 'authorization_policy': 'operator_confirmation', 'authorized': True, 'mode': mode})
@@ -183,6 +192,36 @@ def test_confirmed_full_bounded_collectors_use_original_scheme_and_port(local, m
     assert dispatch_scan('recon', scan.id, scan.domain)['status'] == 'success'
     assert dispatch_scan('owasp', scan.id, scan.domain)['status'] in ('success', 'partial')
     assert urls and all(url.startswith('http://192.168.1.20:8080/') for url in urls)
+
+
+def test_owasp_uses_confirmed_login_path_when_root_redirects_and_body_exceeds_64k(local, monkeypatch):
+    from contextlib import nullcontext
+    from urllib.parse import urlsplit
+    from sqlalchemy.orm import Session
+    from unittest.mock import MagicMock
+    from tasks.dispatch import dispatch_scan
+    from engagements import confirmation_digest
+    scan = confirmed_scan(local, mode='full')
+    scan.target_url = 'http://192.168.1.20:8080/rop/login?Return=%2Fapp'
+    scan.authorization_digest = confirmation_digest(scan)
+    local.db.commit()
+    monkeypatch.setattr('database.SessionLocal', lambda: Session(local.db.bind))
+    monkeypatch.setattr('tasks.bounded_web.transport_deadline', lambda _: nullcontext())
+    urls = []
+    def get(url, **kwargs):
+        urls.append(url)
+        path = urlsplit(url).path
+        response = MagicMock(status_code=302 if path == '/' else 200, headers={})
+        response.iter_content.return_value = [b'x' * 81920]
+        return response
+    monkeypatch.setattr('tasks.bounded_web.guarded_get', get)
+    result = dispatch_scan('owasp', scan.id, scan.domain)
+    assert result['status'] == 'partial', result
+    assert urls[0] == scan.target_url
+    assert all(urlsplit(url).path == '/rop/login' for url in urls[:4])
+    assert all('Return=%2Fapp' in url for url in urls[:4])
+    assert result['request_count'] == 5
+    assert any(finding['type'] == 'missing_csp' for finding in result['findings'])
 
 
 def test_confirmation_is_bound_to_the_original_scan_id(local):

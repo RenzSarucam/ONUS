@@ -76,7 +76,7 @@ def _integer(value, minimum, maximum):
         _reject()
 
 
-def _observations(values):
+def _observations(values, *, allow_body_variation=False):
     if type(values) is not list or len(values) > MAX_OBSERVATIONS:
         _reject()
     indexed = {}
@@ -102,10 +102,19 @@ def _observations(values):
         normalized = {"path": path, "status": item["status"], "length": item["length"],
                       "sha256": digest.lower(), "headers": dict(headers),
                       "truncated": item.get("truncated", False)}
-        # Identical repeated requests are harmless. Conflicting observations do
-        # not establish which response a tool actually saw.
-        if path in indexed and indexed[path] != normalized:
-            _reject()
+        previous = indexed.get(path)
+        if previous is not None and previous != normalized:
+            # Header/path-only checks permit dynamic bodies only when status,
+            # security headers and completeness agree. Keep no chosen digest.
+            metadata = ('path', 'status', 'headers', 'truncated')
+            if (not allow_body_variation or
+                    any(previous[key] != normalized[key] for key in metadata)):
+                _reject()
+            low, high = previous['length_range'] if previous.get('body_varies') else (
+                previous['length'], previous['length'])
+            normalized = {key: normalized[key] for key in metadata} | {
+                'body_varies': True,
+                'length_range': [min(low, item['length']), max(high, item['length'])]}
         indexed[path] = normalized
     return indexed
 
@@ -156,7 +165,7 @@ def parse_nuclei(raw: bytes, domain: str, proxy_origin: str,
     header value, does not qualify as absent. Findings use fixed ONUS evidence.
     """
     origin = _context(domain, proxy_origin)
-    indexed = _observations(observations)
+    indexed = _observations(observations, allow_body_variation=True)
     lines = [line for line in _text(raw).splitlines() if line.strip()]
     if len(lines) > MAX_RECORDS:
         _reject()

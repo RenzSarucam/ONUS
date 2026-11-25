@@ -1,9 +1,26 @@
-# Contained tool runtime — source candidate
+# Contained tool runtime
+
+## Local status, 25 November 2026
+
+The bounded operator-confirmed Full profile is now active in the owner's local
+installation. All eight module capabilities are available; actual HTTPS
+browser-to-PDF acceptance and data-preserving cutover are recorded in
+[Full runtime continuation](FULL_RUNTIME_2026-11-25.md). Web Scan and OWASP
+retain partial coverage. That record also discloses an earlier unproven Nikto
+refusal; comprehensive/production acceptance remains outstanding.
+
+The current local parsers support dynamic login bodies for matching header/path
+observations, while retaining strict FFUF fingerprints and refusing conflicting
+security evidence. New report summaries distinguish execution failures from
+limited coverage and HTTP-only TLS non-applicability. See the dynamic-response
+repair in the current runtime record for exact-image verification.
+
+## Candidate evidence, 24 November 2026 (historical)
 
 The source now binds operator-confirmed Full VAPT tool leases to the original
 signed URL and gives the per-job proxy its exact scheme, host and port. The
 three contained collectors remain limited to their documented fixed checks.
-This integration is not activated or accepted. Docker runtime verification resumed
+This integration was not activated or accepted at that point. Docker runtime verification resumed
 on 20 November after the engine became available. See `DOCKER_VERIFICATION_2026-11-20.md`
 for actual image, native and contained fixture results. No production or external
 target was scanned. Runtime smoke evidence alone does not authorize activation.
@@ -46,7 +63,8 @@ an explicit non-default port, through the guarded
 pinned-address/TLS transport. Client Host, credentials and arbitrary destinations
 are never forwarded. Redirects, query strings and unapproved paths are refused.
 Request parsing and response reads are deadline bounded; bodies are capped at
-64 KiB. API capability checks spend one request atomically and recheck current
+256 KiB. The collector homepage maps to the exact confirmed page and query;
+fixed non-homepage paths remain origin-relative. API capability checks spend one request atomically and recheck current
 scope during transport. No captured cookie/credential headers or bodies are
 written into trusted observation files; only permitted metadata/digests remain.
 

@@ -16,6 +16,58 @@ from tasks.base_task import build_module_result, update_module_status
 from tasks.scan_orchestrator import _finalize
 
 
+@pytest.mark.skipif(os.environ.get("ONUS_DISPOSABLE_DB_TEST") != "1", reason="requires disposable PostgreSQL")
+@pytest.mark.parametrize("revocation", ["cancel", "origin", "signature", "modules", "operator"])
+def test_operator_tool_lease_rechecks_signed_origin_and_cancellation(monkeypatch, revocation):
+    from datetime import datetime, timezone
+    import contained_leases
+    from engagements import confirmation_digest
+    from tasks.base_task import SCAN_MODULE_IDS
+    assert (make_url(settings.DATABASE_URL).host, make_url(settings.DATABASE_URL).database) == ("127.0.0.1", "review")
+    email = f"native-operator-{uuid4()}@fixture.invalid"
+    monkeypatch.setattr(settings, "OPERATOR_EMAILS", email)
+    monkeypatch.setenv("ONUS_CONTAINED_TOOLS", "nuclei,enumeration,webscan")
+    with SessionLocal() as db:
+        owner = User(email=email, email_verified=True)
+        db.add(owner)
+        db.flush()
+        scan = Scan(user_id=owner.id, domain="192.168.1.20",
+                    target_url="http://192.168.1.20:8080/App/",
+                    authorization_policy="operator_confirmation",
+                    authorization_confirmed_at=datetime.now(timezone.utc),
+                    authorized_modules=list(SCAN_MODULE_IDS), authorized=True,
+                    credentialed=False, scan_type="full", status=ScanStatus.running)
+        db.add(scan)
+        db.flush()
+        scan.authorization_digest = confirmation_digest(scan)
+        db.commit()
+        request_id = contained_leases.enqueue(db, scan.id, scan.domain, "nuclei")
+        claim = contained_leases.claim(db, scan.id, "nuclei", request_id, "a1" * 32)
+        assert claim["target_url"] == scan.target_url
+        assert contained_leases.permit(db, scan.id, "nuclei", request_id, "a1" * 32, True)["allowed"]
+        with SessionLocal() as revoker:
+            persisted = revoker.get(Scan, scan.id)
+            if revocation == "cancel":
+                persisted.status = ScanStatus.cancelled
+            elif revocation == "origin":
+                persisted.target_url = "http://192.168.1.20:9090/Other/"
+            elif revocation == "signature":
+                persisted.authorization_digest = "0" * 64
+            elif revocation == "modules":
+                persisted.authorized_modules = ["headers"]
+            else:
+                revoker.get(User, owner.id).email_verified = False
+            revoker.commit()
+        assert not contained_leases.permit(db, scan.id, "nuclei", request_id, "a1" * 32, False)["allowed"]
+        assert not contained_leases.finish(db, scan.id, "nuclei", request_id, {
+            "module": "nuclei", "status": "success", "findings": []})
+        db.expire_all()
+        assert db.get(Scan, scan.id).raw_findings["_tool_http_used"] == 1
+        result = db.get(Scan, scan.id).raw_findings["_tool_leases"]["nuclei"]["result"]
+        assert result["status"] == ("cancelled" if revocation == "cancel" else "failed")
+        assert result["findings"] == []
+
+
 def _approved_scope(db, owner, domain):
     """Persist attributable authorization rather than replacing scope checks."""
     from datetime import datetime, timedelta, timezone

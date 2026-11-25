@@ -56,3 +56,30 @@ def test_web_output_is_bounded_and_unknown_tool_rejected():
 def test_contained_parser_accepts_canonical_ipv6_target_label():
     from analysis.contained_tool_parsers import parse_nuclei
     assert parse_nuclei(b'', '2001:4860:4860::8888', ORIGIN, []) == []
+
+
+@pytest.mark.parametrize('tool', ['zap', 'nikto', 'katana'])
+def test_changing_login_bodies_do_not_invalidate_matching_header_or_path_evidence(tool):
+    from analysis.contained_webscan import parse_web_output
+    first = observation(csp=True)
+    second = {**first, 'length':5, 'sha256':hashlib.sha256(b'nonce').hexdigest()}
+    if tool == 'zap':
+        raw = json.dumps({'site':[{'@name':ORIGIN,'alerts':[]}]}).encode()
+    elif tool == 'nikto':
+        raw = json.dumps([{'host':'127.0.0.1','port':8080,'vulnerabilities':[]}]).encode()
+    else:
+        raw = json.dumps({'request':{'endpoint':ORIGIN+'/'}}).encode()
+    result = parse_web_output(tool, raw, DOMAIN, ORIGIN, [first, second])
+    assert len(result) == (1 if tool == 'katana' else 0)
+    if tool == 'katana':
+        assert '2' in result[0]['evidence'] and '5' in result[0]['evidence']
+        assert 'varies' in result[0]['evidence']
+
+
+@pytest.mark.parametrize('change', [{'status':500}, {'headers':{}}])
+def test_changing_security_header_or_status_is_not_accepted_as_agreeing_evidence(change):
+    from analysis.contained_webscan import parse_web_output
+    first = observation(csp=True)
+    with pytest.raises(ValueError):
+        parse_web_output('nikto', json.dumps([{'host':'127.0.0.1','port':8080,'vulnerabilities':[]}]).encode(),
+                         DOMAIN, ORIGIN, [first, {**first, **change}])

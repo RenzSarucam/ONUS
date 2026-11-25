@@ -8,6 +8,7 @@ import socketserver
 import sys
 import time
 from uuid import UUID
+from http_limits import MAX_HTTP_BODY_BYTES
 
 PATHS = ("/", "/robots.txt", "/security.txt", "/.well-known/security.txt", "/admin", "/login", "/api")
 BASELINE = "/onus-baseline-not-found"
@@ -63,7 +64,7 @@ def handler_for(context):
                 if not context.permit(True):
                     return self.reply(403)
                 status, headers, body = context.fetch(self.path)
-                if (not isinstance(body, bytes) or len(body) > 65536
+                if (not isinstance(body, bytes) or len(body) > MAX_HTTP_BODY_BYTES
                         or not 200 <= status <= 599 or 300 <= status < 400 or not context.permit(False)):
                     return self.reply(502)
                 context.record(self.path, status, headers, body)
@@ -132,13 +133,13 @@ class JobContext:
         host = self.config["domain"]
         if self.target is None:
             origin = f"{'http' if host == 'juiceshop.test' else 'https'}://{host}"
+            url = f"{origin}{path}"
         else:
-            from urllib.parse import urlsplit
-            parsed = urlsplit(self.target.url)
-            origin = f"{parsed.scheme}://{parsed.netloc}"
+            from scan_target import confirmed_probe_url
+            url = confirmed_probe_url(self.target, path)
         with scan_transport_scope(host, "full", lambda: self.permit(False), target=self.target):
             require_transport_scope(host)
-            response = guarded_get(f"{origin}{path}", follow=False, stream=True,
+            response = guarded_get(url, follow=False, stream=True,
                 timeout=(2, 3), headers={"Accept-Encoding": "identity"})
             try:
                 if response.headers.get("content-encoding", "identity").lower() != "identity":
@@ -146,7 +147,7 @@ class JobContext:
                 body = bytearray()
                 for block in response.iter_content(8192):
                     require_transport_scope(host)
-                    if len(body)+len(block) > 65536:
+                    if len(body)+len(block) > MAX_HTTP_BODY_BYTES:
                         raise ValueError("Response byte budget exceeded")
                     body.extend(block)
                 require_transport_scope(host)

@@ -7,6 +7,7 @@ from net_guard import guarded_get, require_transport_scope, resolve_public_ips
 from analysis.contained_web_checks import recon, owasp
 from tasks.base_task import build_module_result
 from tasks.transport_deadline import transport_deadline
+from http_limits import MAX_HTTP_BODY_BYTES
 
 
 def enabled(domain, mode):
@@ -40,9 +41,12 @@ def collect(module, scan_id, domain, auth=None):
         last = time.monotonic()
         mode = require_transport_scope(domain)
         target = getattr(mode, 'target', None)
-        origin = (target.scheme + '://' + urlsplit(target.url).netloc) if target is not None else (
-            ('http' if domain == 'juiceshop.test' else 'https') + '://' + domain)
-        response = guarded_get(origin + path, follow=False, stream=True,
+        if target is not None:
+            from scan_target import confirmed_probe_url
+            url = confirmed_probe_url(target, path)
+        else:
+            url = ('http' if domain == 'juiceshop.test' else 'https') + '://' + domain + path
+        response = guarded_get(url, follow=False, stream=True,
                                timeout=(min(3, remaining), min(5, remaining)),
                                headers={"Accept-Encoding": "identity"})
         try:
@@ -53,7 +57,7 @@ def collect(module, scan_id, domain, auth=None):
             content = bytearray()
             for chunk in response.iter_content(8192):
                 require_transport_scope(domain)
-                if len(content) + len(chunk) > 65536:
+                if len(content) + len(chunk) > MAX_HTTP_BODY_BYTES:
                     raise ValueError("Response exceeds evidence limit")
                 if time.monotonic() - started > 25:
                     raise TimeoutError("Module time budget exceeded")
