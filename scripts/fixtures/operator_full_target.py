@@ -19,6 +19,14 @@ class Target(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path == '/.git/HEAD' and os.getenv('ONUS_FIXTURE_GIT_HEAD') == '1':
+            body = b'ref: refs/heads/synthetic-fixture\n'
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/plain')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         login_fixture = os.getenv('ONUS_FIXTURE_LOGIN_PAGE') == '1'
         if login_fixture:
             with open('/tmp/request-paths.jsonl', 'a') as stream:

@@ -38,7 +38,9 @@ def _key(scan_id: str) -> str:
 
 
 def store_scan_auth(scan_id: str, auth: dict) -> None:
-    _r.setex(_key(scan_id), _TTL_SECONDS, json.dumps(auth))
+    # Original recon alone may exceed the historical 2400s credential TTL.
+    ttl = max(_TTL_SECONDS, round(7200 * settings.SCAN_TIMEOUT_MULTIPLIER)) if settings.SCANNER_EXECUTION_PROFILE == 'original' else _TTL_SECONDS
+    _r.setex(_key(scan_id), ttl, json.dumps(auth))
 
 
 def get_scan_auth(scan_id: str) -> Optional[dict]:

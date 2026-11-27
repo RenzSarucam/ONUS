@@ -53,7 +53,6 @@ export function NewScan() {
   const [loading, setLoading] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   // Quick by default for both self-hosted and hosted deployments.
-  // The backend independently prevents Full scans on the internal pilot IP.
   const [hosted, setHosted] = useState<boolean | null>(null)
   const [scanMode, setScanMode] = useState<ScanMode>('quick')
   const [clearanceTarget, setClearanceTarget] = useState<string | null>(null)
@@ -75,6 +74,7 @@ export function NewScan() {
     getScanCapabilities()
       .then((caps) => {
         if (!['managed', 'operator_confirmation'].includes(caps.authorization_policy) ||
+            (caps.execution_profile !== undefined && !['bounded', 'original'].includes(caps.execution_profile)) ||
             ![caps.requires_operator_confirmation, caps.requires_developer_approval, caps.requires_domain_verification, caps.allows_lan_targets].every(value => typeof value === 'boolean') ||
             !Array.isArray(caps.modules)) throw new Error('Incomplete authorization requirements')
         setCapabilities(caps)
@@ -100,14 +100,16 @@ export function NewScan() {
   const authComplete =
     loginUrl.trim() !== '' && username.trim() !== '' && password.trim() !== ''
   const requiredModules = effectiveScanMode === 'quick' ? ['headers', 'ssl_tls', 'tech_fingerprint'] : modules.map(m => m.id)
+  const originalProfile = capabilities?.execution_profile === 'original'
+  const selectedScansAvailable = !originalProfile || requiredModules.every(id => modules.some(m => m.id === id && m.execution_available === true))
   const matchingApprovals = applications.filter(a => a.domain === targetHost(domain)).flatMap(a => a.approvals.filter(p => !p.revoked_at && p.operator_attested && Date.parse(p.starts_at) <= Date.now() && Date.parse(p.expires_at) > Date.now() && requiredModules.length > 0 && requiredModules.every(m => p.modules.includes(m))).map(p => ({...p, applicationName: a.name})))
   const selectedApprovalValid = !requiresApproval || matchingApprovals.some(a => a.id === approvalId)
-  const canSubmit = capabilities !== null && hosted !== null && selectedApprovalValid && domainValid && authorized && !loading && (!authEnabled || authComplete)
+  const canSubmit = capabilities !== null && hosted !== null && selectedScansAvailable && selectedApprovalValid && domainValid && authorized && !loading && (!authEnabled || authComplete)
 
   useEffect(() => { setAuthorized(false) }, [domain, scanMode])
 
   function policyChanged(err: unknown): boolean {
-    if (!(err instanceof ApiError) || err.status !== 409 || (err.body as {detail?: {code?: string}})?.detail?.code !== 'AUTHORIZATION_POLICY_CHANGED') return false
+    if (!(err instanceof ApiError) || err.status !== 409 || !['AUTHORIZATION_POLICY_CHANGED', 'AUTHORIZATION_PROFILE_CHANGED'].includes((err.body as {detail?: {code?: string}})?.detail?.code ?? '')) return false
     setAuthorized(false)
     setCapabilities(null)
     setApprovalId('')
@@ -137,6 +139,7 @@ export function NewScan() {
 
     try {
       const res = await submitScan({
+        ...(capabilities!.execution_profile ? {execution_profile: capabilities!.execution_profile} : {}),
         authorization_policy: capabilities!.authorization_policy,
         domain: normalizeTargetInput(domain),
         authorized: true,
@@ -195,7 +198,11 @@ export function NewScan() {
           Assess an authorized target.
         </h1>
         <p className="mt-3 max-w-[580px] text-[13.5px] leading-relaxed text-ink-dim">
-          {effectiveScanMode === 'quick'
+          {originalProfile
+            ? effectiveScanMode === 'quick'
+              ? 'Assess response headers, TLS configuration and technology with the original scanner tools.'
+              : 'Run the original vulnerability scanners against the target you authorize below.'
+            : effectiveScanMode === 'quick'
             ? 'Local testing runs the security headers check. The timeline identifies skipped modules.'
             : localConfirmation ? 'Confirm authorization for this exact target. Modules without supported execution are reported as unavailable.' : 'Full mode requires separate approval. Modules without enforced network isolation are skipped.'}
         </p>
@@ -265,8 +272,8 @@ export function NewScan() {
           {hosted !== null && (
           <div className="mb-4 mt-1 grid grid-cols-2 gap-2.5">
             {([
-              ['quick', 'Quick Assessment', 'Security headers on the approved host.'],
-              ['full', 'Full VAPT Scan', 'Authorizes active checks across the selected host and port. Eight modules are selected; unavailable collectors remain skipped.'],
+              ['quick', 'Quick Assessment', originalProfile ? 'Security headers, TLS assessment and WhatWeb fingerprinting.' : 'Security headers on the approved host.'],
+              ['full', 'Full VAPT Scan', originalProfile ? 'Runs the original eight-module assessment, including active vulnerability tests, target port scanning and subdomain discovery.' : 'Authorizes active checks across the selected host and port. Eight modules are selected; unavailable collectors remain skipped.'],
             ] as const).map(([m, title, desc]) => (
               <button
                 key={m}
@@ -405,6 +412,7 @@ export function NewScan() {
           </div>}
 
           {/* Inline submit error - one at a time, above the button */}
+          {!selectedScansAvailable && <p role="alert" className="mt-4 text-[12.5px] text-crit">Selected scans are currently unavailable. Try again after the service recovers.</p>}
           {submitError && (
             <div className="mt-4 flex items-start gap-2 rounded-md border border-crit/40 bg-crit/[0.08] px-3.5 py-3 text-[12.5px] text-crit">
               <CircleAlert className="mt-[1px] h-4 w-4 shrink-0" strokeWidth={1.7} />
@@ -504,7 +512,7 @@ export function NewScan() {
             try {
               // Backend re-checks ownership; the frontend belief isn't trusted.
               if (!authorized || !capabilities?.requires_domain_verification) return
-              const res = await submitScan({ domain: normalizeTargetInput(domain), authorization_policy: capabilities.authorization_policy, authorized: true, mode: 'full', ...(requiresApproval && approvalId ? {approval_id: approvalId} : {}) })
+              const res = await submitScan({ domain: normalizeTargetInput(domain), authorization_policy: capabilities.authorization_policy, ...(capabilities.execution_profile ? {execution_profile: capabilities.execution_profile} : {}), authorized: true, mode: 'full', ...(requiresApproval && approvalId ? {approval_id: approvalId} : {}) })
               // The scan actually starts here (the first attempt threw before
               // starting); a full scan always follows the clearance flow.
               trackEvent('scan_started', { scan_mode: 'full' })

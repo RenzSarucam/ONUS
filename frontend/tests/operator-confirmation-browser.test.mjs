@@ -28,7 +28,7 @@ async function fixture(policy = 'operator_confirmation', failure = false, overri
     if (url.pathname === '/api/auth/providers') return route.fulfill({json:{require_auth:true}})
     if (url.pathname === '/api/applications') { applications++; return route.fulfill({json:{applications:[]}}) }
     if (url.pathname === '/api/scan/modules') return route.fulfill({status:failure?503:200,json:{authorization_policy:policy,requires_developer_approval:policy==='managed',requires_operator_confirmation:true,requires_domain_verification:policy==='managed',allows_lan_targets:policy==='operator_confirmation',modules:[{id:'headers',label:'Headers',description:'Headers',icon_hint:'list',execution_available:true}],...overrides}})
-    if (url.pathname === '/api/scan') { submissions.push(req.postDataJSON()); return route.fulfill(stalePolicy?{status:409,json:{detail:{code:'AUTHORIZATION_POLICY_CHANGED'}}}:{status:202,json:{job_id:'synthetic',status:'queued',domain:'192.168.1.20'}}) }
+    if (url.pathname === '/api/scan') { submissions.push(req.postDataJSON()); return route.fulfill(stalePolicy?{status:409,json:{detail:{code:typeof stalePolicy==='string'?stalePolicy:'AUTHORIZATION_POLICY_CHANGED'}}}:{status:202,json:{job_id:'synthetic',status:'queued',domain:'192.168.1.20'}}) }
     return route.fulfill({json:{}})
   })
   await page.goto('http://fixture.invalid/scan/new')
@@ -95,4 +95,40 @@ test('stale policy resets consent and incomplete requirements never enable submi
     assert.equal(await incomplete.page.locator('button[type=submit]').isDisabled(),true)
     assert.equal(incomplete.submissions.length,0)
   } finally { await incomplete.context.close() }
+})
+
+const originalModules = ['headers','ssl_tls','tech_fingerprint','recon','webscan','owasp','nuclei','enumeration'].map(id => ({id,label:id,description:id,icon_hint:'list',execution_available:true}))
+
+test('original profile discloses active scope and binds the selected implementation', async () => {
+  const f = await fixture('operator_confirmation',false,{execution_profile:'original',modules:originalModules})
+  try {
+    await f.page.locator('#domain').fill('http://192.168.1.20:8080/App/')
+    await f.page.getByRole('button',{name:/Full VAPT Scan/}).click()
+    await f.page.getByText(/target port scanning and subdomain discovery/).waitFor()
+    await f.page.locator('input[type=checkbox]').first().check()
+    await f.page.locator('button[type=submit]').click()
+    await f.page.waitForURL('**/scan/synthetic/status')
+    assert.equal(f.submissions[0].execution_profile,'original')
+    assert.equal(f.submissions[0].domain,'http://192.168.1.20:8080/App/')
+  } finally { await f.context.close() }
+})
+
+test('profile change resets consent and missing original tools prevent submission', async () => {
+  const stale = await fixture('operator_confirmation',false,{execution_profile:'original',modules:originalModules},'AUTHORIZATION_PROFILE_CHANGED')
+  try {
+    await stale.page.locator('#domain').fill('example.com')
+    const checkbox=stale.page.locator('input[type=checkbox]').first()
+    await checkbox.check()
+    await stale.page.locator('button[type=submit]').click()
+    await stale.page.getByText('Authorization requirements changed. Reload to review them and confirm again.').waitFor()
+    assert.equal(await checkbox.isChecked(),false)
+    assert.equal(stale.submissions.length,1)
+  } finally { await stale.context.close() }
+  const unavailable = await fixture('operator_confirmation',false,{execution_profile:'original',modules:originalModules.map(m=>({...m,execution_available:m.id!=='ssl_tls'}))})
+  try {
+    await unavailable.page.locator('#domain').fill('example.com')
+    await unavailable.page.locator('input[type=checkbox]').first().check()
+    assert.equal(await unavailable.page.locator('button[type=submit]').isDisabled(),true)
+    assert.equal(unavailable.submissions.length,0)
+  } finally { await unavailable.context.close() }
 })

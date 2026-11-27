@@ -1,5 +1,11 @@
 # ONUS local review candidate
 
+**Continuation, 26 November 2026:** actual scanner coverage is the current
+priority. The new Nuclei candidate adds independently corroborated Git HEAD
+metadata exposure detection beside CSP. See [current status and remaining
+work](docs/CURRENT_STATUS.md) for candidate verification versus the existing
+local deployment. The dated snapshots below are historical.
+
 **Local update, 25 November 2026:** the owner's installation now exposes all eight
 Full scan modules using the bounded contained-tool profile. HTTPS browser
 submission, persisted findings and PDF download passed; existing accounts and
@@ -22,12 +28,13 @@ grant access to private DNS answers. Loopback, metadata/link-local, multicast an
 other forbidden destinations remain blocked. Network reachability still depends
 on the contained deployment.
 
-Only Headers currently demonstrates exact URL execution for local confirmations.
-Other selected modules are explicitly skipped until their transport support is
-demonstrated. This policy change does not establish eight working integrations.
-See [operator-confirmation verification](docs/operator-confirmed-scanning-verification.md).
+All eight bounded modules have local synthetic HTTPS/browser acceptance in the
+25 November runtime record. Broad upstream scanner parity remains unfinished;
+see the [coverage comparison](docs/UPSTREAM_PARITY_RESEARCH_2026-11-25.md).
+The [operator-confirmation verification](docs/operator-confirmed-scanning-verification.md)
+records the earlier policy implementation and its then-current collector limits.
 
-## Remediation source, 20 November 2026
+## Historical remediation source, 20 November 2026
 
 Security, report accuracy, durable developer approval and frontend fixes are being
 implemented on local `main`. See [Remediation status](docs/REMEDIATION_STATUS.md)
@@ -42,7 +49,7 @@ This clean-history candidate contains the operator dashboard, authenticated API,
 
 
 
-## Current functionality, 19 November 2026
+## Historical functionality, 19 November 2026
 
 Windows loopback login, real local Mailpit OTP, session revocation, native PostgreSQL findings and browser PDF download have passed. Headers and shared-response Technology Fingerprint executed in Quick and Full lab jobs. Fixture-only TLS completed a verified pinned handshake and passed live timeout, cancellation and retry/recovery tests. Full-lab Recon performs approved DNS/robots observations, and OWASP performs five bounded indicator checks with an explicit partial result. These profiles remain synthetic-lab opt-ins.
 

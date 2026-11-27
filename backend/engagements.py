@@ -48,15 +48,24 @@ def confirmation_digest(scan):
     import hmac
     import json
     from config import settings
-    body = json.dumps([str(scan.id), str(scan.user_id), scan.domain, scan.target_url, scan.scan_type,
+    fields = [str(scan.id), str(scan.user_id), scan.domain, scan.target_url, scan.scan_type,
         scan.authorized_modules, _utc(scan.authorization_confirmed_at).isoformat(),
-        scan.authorization_policy], separators=(',', ':'))
+        scan.authorization_policy]
+    # Preserve existing bounded signatures. Original jobs additionally bind
+    # credential intent; removing/changing either field invalidates consent.
+    profile = getattr(scan, 'execution_profile', None) or 'bounded'
+    if profile != 'bounded':
+        fields.extend([profile, scan.credentialed])
+    body = json.dumps(fields, separators=(',', ':'))
     return hmac.new(settings.SECRET_KEY.encode(), body.encode(), hashlib.sha256).hexdigest()
 
 
 def require_scan_authorization(db, scan, *, lock=False):
     from config import settings
     policy = getattr(scan, 'authorization_policy', None)
+    profile = getattr(scan, 'execution_profile', None) or 'bounded'
+    if profile not in ('bounded', 'original') or (profile == 'original' and policy != 'operator_confirmation'):
+        raise PermissionError('Original execution requires operator confirmation')
     if policy in (None, 'managed'):
         if settings.REQUIRE_AUTH or policy == 'managed':
             require_scan_approval(db, scan, lock=lock)
@@ -76,7 +85,8 @@ def require_scan_authorization(db, scan, *, lock=False):
         target = parse_scan_target(scan.target_url)
         validate_operator_host(target.host)
         if (not owner or not owner.email_verified or not operator_allowed(owner.email)
-                or scan.authorized is not True or scan.credentialed is not False
+                or scan.authorized is not True
+                or (scan.credentialed is not False and not (profile == 'original' and scan.credentialed is True))
                 or scan.approval_id is not None or scan.domain_verification_id is not None
                 or target.host != scan.domain or target.url != scan.target_url
                 or scan.scan_type not in ('quick', 'full')

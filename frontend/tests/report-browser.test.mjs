@@ -13,8 +13,8 @@ before(async () => {
     import {useState} from 'react'; import {createRoot} from 'react-dom/client';
     import {CommandPalette} from './components/command-palette'; import {TargetClearance} from './components/target-clearance';
     import {ReportDashboard} from './components/report-dashboard'; import {AuthGate} from './components/auth-gate';
-    import {Applications} from './components/applications'; import {NewScan} from './components/new-scan';
-    function Fixture(){const [open,setOpen]=useState(false); return location.pathname==='/report' ? <ReportDashboard jobId="fixture"/> : location.pathname==='/applications' ? <Applications/> : location.pathname==='/scan/new' ? <NewScan/> : location.pathname==='/protected' ? <AuthGate><p>Protected content</p></AuthGate> : <><button onClick={()=>setOpen(true)}>Open clearance</button><a href="#background">Background</a><CommandPalette/>{open&&<TargetClearance target="fixture.example" onClose={()=>setOpen(false)} onVerified={()=>setOpen(false)}/>}</>};
+    import {Applications} from './components/applications'; import {NewScan} from './components/new-scan'; import {ScanStatus} from './components/scan-status';
+    function Fixture(){const [open,setOpen]=useState(false); return location.pathname==='/status' ? <ScanStatus jobId="fixture"/> : location.pathname==='/report' ? <ReportDashboard jobId="fixture"/> : location.pathname==='/applications' ? <Applications/> : location.pathname==='/scan/new' ? <NewScan/> : location.pathname==='/protected' ? <AuthGate><p>Protected content</p></AuthGate> : <><button onClick={()=>setOpen(true)}>Open clearance</button><a href="#background">Background</a><CommandPalette/>{open&&<TargetClearance target="fixture.example" onClose={()=>setOpen(false)} onVerified={()=>setOpen(false)}/>}</>};
     createRoot(document.querySelector('main')).render(<Fixture/>);
   `},plugins:[{name:'fixture-navigation',setup(build){build.onResolve({filter:/^next\/(link|navigation)$/},args=>({path:args.path,namespace:'fixture'}));build.onLoad({filter:/.*/,namespace:'fixture'},args=>({loader:'jsx',resolveDir:frontend,contents:args.path==='next/navigation' ? 'const router={push:url=>history.pushState(null,"",url),replace:url=>history.replaceState(null,"",url)};export const useRouter=()=>router;export const usePathname=()=>location.pathname' : 'export default function Link(props){return <a {...props}/>;}'}))}}]})
   bundle=output.outputFiles[0].text
@@ -22,6 +22,21 @@ before(async () => {
   browser=await chromium.launch({...(channel?{channel}:{}),headless:true})
 })
 after(async()=>{await browser?.close()})
+
+test('historical scan descriptions remain bounded after restoring original tools',async()=>{
+ const {context,page}=await fixture('/status',pathname=>pathname==='/api/scan/modules'?{modules:[{id:'headers',label:'Headers',description:'Original expanded scanner coverage.',icon_hint:'list'}]}:{job_id:'fixture',domain:'fixture.example',status:'analysing',progress:80,started_at:new Date().toISOString(),execution_profile:'bounded',module_descriptions:{headers:'Historical bounded header check.'},modules:{headers:'complete'}})
+ try{await page.getByText('Headers',{exact:true}).waitFor();assert.equal(await page.getByText('Historical bounded header check.').count(),1);assert.equal(await page.getByText('Original expanded scanner coverage.').count(),0)}finally{await context.close()}
+})
+
+test('analysis and verification remain cancellable from the status page',async()=>{
+ let state='analysing',decisions=[]
+ const {context,page}=await fixture('/status',(pathname,request)=>{
+  if(pathname==='/api/scan/modules')return {modules:[{id:'headers',label:'Headers',description:'Header observations.',icon_hint:'list'}]}
+  if(pathname.endsWith('/decision')){decisions.push(request.postDataJSON());state='cancelled'}
+  return {job_id:'fixture',domain:'fixture.example',status:state,progress:80,started_at:new Date().toISOString(),modules:{headers:'complete'}}
+ })
+ try{await page.getByText('Headers',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Cancel scan',exact:true}).count(),1);await page.getByRole('button',{name:'Cancel scan',exact:true}).click();await page.getByText('This scan was cancelled.').waitFor();assert.deepEqual(decisions,[{action:'cancel'}])}finally{await context.close()}
+})
 async function fixture(route, responder=()=>({})) {
  const context=await browser.newContext({serviceWorkers:'block'});const page=await context.newPage();page.on('pageerror',error=>process.stderr.write('Fixture page error: '+error.message+'\n'));page.setDefaultTimeout(10000)
  await context.route('**/*',async request=>{

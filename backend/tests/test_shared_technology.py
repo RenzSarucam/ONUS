@@ -76,6 +76,8 @@ def test_cancellation_after_interpretation_discards_results(approved_test_target
 def test_standalone_technology_dispatch_cannot_add_request(monkeypatch):
     from tasks.dispatch import dispatch_scan
     monkeypatch.setenv("ONUS_SHARED_TECH","1")
+    # Dispatch now reads the persisted profile before choosing the collector.
+    monkeypatch.setattr('tasks.dispatch._authorized_mode', lambda *args: 'quick')
     with patch("tasks.dispatch._pure_fn") as pure:
         assert dispatch_scan("tech_fingerprint","job","juiceshop.test")["status"]=="skipped"
         pure.assert_not_called()

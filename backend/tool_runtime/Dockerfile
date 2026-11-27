@@ -9,6 +9,7 @@ COPY scripts/stage_scanner_tools.py /app/scripts/stage_scanner_tools.py
 COPY backend/tool_runtime /app/backend/tool_runtime
 RUN python /app/scripts/stage_scanner_tools.py /opt/onus && rm -rf /opt/onus-archives
 COPY backend/tool_runtime/csp.yaml /opt/onus/csp.yaml
+COPY backend/tool_runtime/git-head.yaml /opt/onus/git-head.yaml
 COPY backend/tool_runtime/paths.txt /opt/onus/paths.txt
 RUN chmod 0755 /opt/onus/bin/nuclei /opt/onus/bin/ffuf /opt/onus/bin/katana && \
     test -x /opt/onus/bin/nuclei && test -x /opt/onus/bin/ffuf && test -x /opt/onus/bin/katana && \

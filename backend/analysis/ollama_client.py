@@ -1,7 +1,13 @@
 import json
 import logging
+import time
+import http.client
+import socket
+import threading
+from urllib.parse import urlsplit
 from typing import Dict, List, Optional, Tuple
 
+import requests
 
 from config import settings
 
@@ -66,6 +72,7 @@ _SYSTEM_PROMPT = (
 
 _REQUIRED_KEYS = {'executive_summary', 'findings'}
 _MAX_SENT_TO_AI = 50
+_AI_BATCH_SIZE = 3  # Reserve enough context/output space for complete JSON prose.
 _JSON_RETRY_ATTEMPTS = 3  # 1 initial attempt + 2 retries, per spec
 _OLLAMA_TIMEOUT = round(240 * settings.SCAN_TIMEOUT_MULTIPLIER)  # docs/ai.md baseline, scaled by SCAN_TIMEOUT_MULTIPLIER
 
@@ -214,6 +221,15 @@ _COLLAPSE_REMEDIATION = (
 # open-ended, tool-generated, hundreds of distinct checks) are deliberately
 # NOT here and still go through the AI pass; see _SYSTEM_PROMPT instead.
 _TYPE_REMEDIATION = {
+    'exposed_git_head': (
+        "A complete Git HEAD metadata response was observed at /.git/HEAD. "
+        "Repository source access and credential exposure are not established "
+        "by this check; no Git objects or configuration files were fetched.",
+        "Exclude .git directories from web deployment artifacts and deny HTTP "
+        "access to version-control metadata. Recheck /.git/HEAD after deployment. "
+        "Have the owner review whether additional repository data was exposed "
+        "before determining whether credentials require rotation.",
+    ),
     "approved_dns_observation": (
         "The approved hostname resolved to the recorded addresses during this assessment. "
         "Coverage is limited to approved DNS resolution.",
@@ -1511,8 +1527,8 @@ def _shape_for_prompt(findings: List[dict], platform: Optional[str] = None) -> L
     return [
         {
             'finding_id': f.get('finding_id', ''),
-            'title': f.get('title', ''),
-            'module': f.get('module', ''),
+            'title': str(f.get('title', ''))[:200],
+            'module': str(f.get('module', ''))[:64],
             'evidence': str(f.get('evidence', ''))[:300],
             'owasp_category': f.get('owasp_category', ''),
             'severity_hint': str(f.get('severity', 'Informational')).lower(),
@@ -1523,9 +1539,185 @@ def _shape_for_prompt(findings: List[dict], platform: Optional[str] = None) -> L
     ]
 
 
+def _post_json(url, *, json, headers, timeout):
+    """Read one provider response under an elapsed deadline and 1 MiB cap.
+
+    HTTPResponse.read1 performs at most one buffered read. Refreshing the socket
+    timeout before every read also bounds slow bodies that never become idle.
+    """
+    import json as json_module
+    parsed = urlsplit(url)
+    if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError('Invalid AI provider URL')
+    deadline = time.monotonic()+timeout
+    def remaining():
+        left = deadline-time.monotonic()
+        if left <= 0:
+            raise requests.exceptions.Timeout('AI response deadline reached')
+        return left
+    connection_type = http.client.HTTPSConnection if parsed.scheme == 'https' else http.client.HTTPConnection
+    connection = connection_type(parsed.hostname, parsed.port, timeout=min(10, remaining()))
+    response = None
+    watchdog = None
+    try:
+        connection.connect()
+        transport_socket = connection.sock
+        def abort():
+            try:
+                transport_socket.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        watchdog = threading.Timer(remaining(), abort)
+        watchdog.daemon = True
+        watchdog.start()
+        connection.sock.settimeout(remaining())
+        target = parsed.path or '/'
+        if parsed.query:
+            target += '?'+parsed.query
+        connection.request('POST', target, body=json_module.dumps(json).encode(),
+                           headers={'Content-Type': 'application/json', **headers})
+        connection.sock.settimeout(remaining())
+        response = connection.getresponse()
+        # With Connection: close, HTTPConnection releases its reference while
+        # HTTPResponse retains the socket until the body has been consumed.
+        response_socket = connection.sock or response.fp.raw._sock
+        body = bytearray()
+        while True:
+            if response.isclosed():
+                break
+            response_socket.settimeout(remaining())
+            chunk = response.read1(16384)
+            if not chunk:
+                break
+            body.extend(chunk)
+            if len(body) > 1048576:
+                raise ValueError('AI response exceeds byte limit')
+        remaining()
+        result = requests.Response()
+        result.status_code = response.status
+        result._content = bytes(body)
+        result.encoding = 'utf-8'
+        return result
+    except (socket.timeout, TimeoutError) as error:
+        raise requests.exceptions.Timeout('AI response deadline reached') from error
+    finally:
+        if watchdog is not None:
+            watchdog.cancel()
+        if response is not None:
+            response.close()
+        connection.close()
+
+
+def _call_ollama(shaped, overflow, domain, target_profile, scan_stats, platform, *, timeout):
+    """Original provider wire contracts; models supply prose, never scoring."""
+    note = f'{overflow} additional findings are omitted from individual descriptions. '
+    if platform:
+        note += f'Hosting platform: {platform} (managed; user does not control server/TLS configuration). '
+    note += f'Target environment: {json.dumps(target_profile)[:2000]}. '
+    content = (f'{note}Analyze these VAPT findings for {domain[:253]}: {json.dumps(shaped)}. '
+               f'Full scan totals: {json.dumps(scan_stats)}.')
+    messages = [{'role': 'system', 'content': _SYSTEM_PROMPT}, {'role': 'user', 'content': content}]
+    if settings.LLM_PROVIDER == 'github':
+        if not settings.GITHUB_MODELS_TOKEN:
+            raise RuntimeError('Configured AI provider has no credential')
+        response = _post_json(settings.GITHUB_MODELS_URL.rstrip('/')+'/chat/completions',
+            json={'model': settings.GITHUB_MODELS_MODEL, 'response_format': {'type': 'json_object'},
+                  'temperature': 0.1, 'max_tokens': 4096, 'messages': messages},
+            headers={'Authorization': 'Bearer '+settings.GITHUB_MODELS_TOKEN}, timeout=timeout)
+        response.raise_for_status()
+        choice = response.json()['choices'][0]
+        if choice.get('finish_reason') == 'length':
+            raise ValueError('Truncated AI output')
+        raw = choice['message']['content']
+    elif settings.LLM_PROVIDER == 'ollama':
+        headers = {'Authorization': 'Bearer '+settings.OLLAMA_AUTH_TOKEN} if settings.OLLAMA_AUTH_TOKEN else {}
+        response = _post_json(settings.OLLAMA_URL.rstrip('/')+'/api/chat',
+            json={'model': settings.OLLAMA_MODEL, 'format': 'json', 'stream': False,
+                  'keep_alive': 0, 'options': {'temperature': 0.1, 'num_predict': 4096, 'num_ctx': 8192,
+                                            'use_mmap': True},
+                  'messages': messages}, headers=headers, timeout=timeout)
+        response.raise_for_status()
+        body = response.json()
+        if body.get('done_reason') == 'length':
+            raise ValueError('Truncated AI output')
+        raw = body['message']['content']
+    else:
+        raise RuntimeError('Unknown AI provider')
+    if not isinstance(raw, str) or len(raw) > 131072:
+        raise ValueError('Invalid AI response content')
+    result = json.loads(raw)
+    if not isinstance(result, dict) or not _REQUIRED_KEYS.issubset(result):
+        raise ValueError('Invalid AI response object')
+    if not isinstance(result['executive_summary'], str) or not result['executive_summary'].strip():
+        raise ValueError('Invalid AI summary')
+    if not isinstance(result['findings'], list):
+        raise ValueError('Invalid AI findings')
+    return result
+
+
 def analyse(findings: List[dict], domain: str) -> dict:
-    """Generate the report locally using deterministic descriptions."""
-    return _rule_based_fallback(findings, domain)
+    """Restore original AI/template routing with bounded, truthful fallback."""
+    platform = detect_platform(findings)
+    candidates = [f for f in sorted(findings, key=lambda f: f.get('priority', 5))
+                  if f.get('finding_id') and report_strategy(f, platform) == STRATEGY_AI]
+    top = candidates[:min(_MAX_SENT_TO_AI, settings.AI_MAX_FINDINGS)]
+    batches = [top[i:i+_AI_BATCH_SIZE] for i in range(0, len(top), _AI_BATCH_SIZE)] or [[]]
+    deadline = time.monotonic() + _OLLAMA_TIMEOUT
+    descriptions, executive_summary = {}, None
+    for batch in batches:
+        result = _analyse_batch(batch, candidates, findings, domain, platform, deadline)
+        if result is None:
+            return _strip_emdashes(_rule_based_fallback(findings, domain))
+        descriptions.update(result['descriptions'])
+        if executive_summary is None:
+            executive_summary = result['executive_summary']
+    return _strip_emdashes({'executive_summary': executive_summary,
+                           'descriptions': descriptions, 'ai_unavailable': False})
+
+
+def _analyse_batch(batch, candidates, findings, domain, platform, deadline):
+    shaped = _shape_for_prompt(batch, platform)
+    allowed = {f['finding_id']: f for f in batch}
+    for attempt in range(_JSON_RETRY_ATTEMPTS):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            result = _call_ollama(shaped, len(candidates)-len(batch), domain,
+                _extract_target_profile(findings), _full_scan_stats(findings), platform, timeout=remaining)
+            descriptions = {}
+            for item in result['findings']:
+                if not isinstance(item, dict):
+                    continue
+                identity = item.get('finding_id')
+                if not isinstance(identity, str) or identity not in allowed or identity in descriptions:
+                    continue
+                prose = (item.get('description'), item.get('remediation'))
+                if not all(isinstance(text, str) or
+                           (isinstance(text, list) and all(isinstance(step, str) for step in text))
+                           for text in prose):
+                    continue
+                description = _coerce_to_text(item.get('description', '')).strip()[:4096]
+                remediation = _coerce_to_text(item.get('remediation', '')).strip()[:8192]
+                if not description or not remediation:
+                    continue
+                if _looks_vague(remediation):
+                    _, remediation = _generic_remediation(allowed[identity])
+                descriptions[identity] = {'description': description, 'remediation': remediation}
+            if set(descriptions) != set(allowed):
+                raise ValueError('Missing AI finding explanations')
+            return {'executive_summary': result['executive_summary'].strip()[:4096],
+                    'descriptions': descriptions}
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+            logger.warning('AI provider unavailable; using deterministic report text')
+            break
+        except (ValueError, KeyError, TypeError, IndexError):
+            logger.warning('Invalid AI response (attempt %d/%d)', attempt+1, _JSON_RETRY_ATTEMPTS)
+        except Exception as error:
+            # Provider exception messages may contain endpoint URLs/credentials.
+            logger.warning('AI provider failed (%s); using deterministic report text', type(error).__name__)
+            break
+    return None
 
 
 def _rule_based_fallback(findings: List[dict], domain: str) -> dict:

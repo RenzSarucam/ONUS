@@ -14,6 +14,9 @@ PATHS = ("/", "/robots.txt", "/security.txt", "/.well-known/security.txt", "/adm
 BASELINE = "/onus-baseline-not-found"
 SOCKET = "/run/onus-proxy/http.sock"
 OBSERVATIONS = "/tmp/onus-observations.json"
+GIT_HEAD_PATH = "/.git/HEAD"
+# A deliberately small HEAD grammar; do not keep branch names or object IDs.
+_GIT_HEAD = re.compile(rb"^(?:ref: refs/heads/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*|[0-9a-f]{40}|[0-9a-f]{64})\r?\n?$")
 
 
 def handler_for(context):
@@ -105,7 +108,7 @@ class JobContext:
         self.config = config
         self.target = target
         self.deadline = config["deadline"]
-        self.allowed_paths = {"/"} if config["module"] == "nuclei" else set(PATHS) | {BASELINE}
+        self.allowed_paths = {"/", GIT_HEAD_PATH} if config["module"] == "nuclei" else set(PATHS) | {BASELINE}
         self.observations = []
         self.used = 0
         self.max_requests = {"nuclei": 4, "enumeration": 8, "webscan": 6}[config["module"]]
@@ -169,8 +172,11 @@ class JobContext:
             safe_headers["content-security-policy"] = "present"
         if "content-type" in headers:
             safe_headers["content-type"] = headers["content-type"].split(";", 1)[0][:128]
-        self.observations.append({"path": path, "status": status, "length": len(body),
-            "sha256": hashlib.sha256(body).hexdigest(), "headers": safe_headers, "truncated": False})
+        observation = {"path": path, "status": status, "length": len(body),
+            "sha256": hashlib.sha256(body).hexdigest(), "headers": safe_headers, "truncated": False}
+        if path == GIT_HEAD_PATH:
+            observation["git_head"] = bool(status == 200 and len(body) <= 1024 and _GIT_HEAD.fullmatch(body))
+        self.observations.append(observation)
         temporary = OBSERVATIONS+".tmp"
         with open(temporary, "w", encoding="utf-8") as stream:
             json.dump(self.observations, stream)

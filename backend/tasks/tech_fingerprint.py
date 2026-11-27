@@ -44,19 +44,22 @@ def scan_tech_fingerprint(scan_id, domain, auth=None):
 
 from tasks.base_task import BaseTask, terminal_module_status, update_module_status
 from tasks.celery_app import app
+from tasks.base_task import module_task_limits
 from tasks.dispatch import dispatch_scan
 
 
-@app.task(base=BaseTask, name="tasks.tech_fingerprint.run_tech_fingerprint", soft_time_limit=20, time_limit=25)
+@app.task(base=BaseTask, name="tasks.tech_fingerprint.run_tech_fingerprint", **module_task_limits("tech_fingerprint", 20, 25))
 def run_tech_fingerprint(scan_id: str, domain: str, quick: bool = False) -> dict:
-    from tasks.shared_technology import enabled, derive
-    if enabled(domain):
-        from database import SessionLocal
-        from models import Scan
-        with SessionLocal() as db:
-            scan = db.query(Scan).filter(Scan.id == scan_id).first()
-            stored = (scan.raw_findings or {}).get("module_results", []) if scan else []
-            parent = next((r for r in stored if r.get("module") == "headers"), {})
+    update_module_status(scan_id, "tech_fingerprint", "running", domain=domain)
+    from tasks.shared_technology import enabled_for_scan, derive
+    from database import SessionLocal
+    from models import Scan
+    with SessionLocal() as db:
+        scan = db.query(Scan).filter(Scan.id == scan_id).first()
+        shared = bool(scan and enabled_for_scan(scan))
+        stored = (scan.raw_findings or {}).get("module_results", []) if scan else []
+        parent = next((r for r in stored if r.get("module") == "headers"), {})
+    if shared:
         result = derive(parent, scan_id, domain)
     else:
         result = dispatch_scan("tech_fingerprint", scan_id, domain)

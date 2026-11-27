@@ -4,9 +4,10 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, patch, call
 
 from tasks.dispatch import dispatch_scan
+from tasks.celery_app import app  # Boot before per-test admission settings are patched.
 
 
 class WorkerScopeTests(unittest.TestCase):
@@ -131,7 +132,10 @@ class WorkerScopeTests(unittest.TestCase):
                 result = getattr(adapter, "run_" + module).run("fixture-job", self.scan.domain)
                 self.assertEqual(result["status"], "skipped")
                 self.assertEqual(result["findings"], [])
-                status.assert_called_once_with("fixture-job", module, "skipped", domain=self.scan.domain)
+                self.assertEqual(status.call_args_list, [
+                    call("fixture-job", module, "running", domain=self.scan.domain),
+                    call("fixture-job", module, "skipped", domain=self.scan.domain),
+                ])
                 self.tool.assert_not_called()
                 process.assert_not_called()
                 resolve.assert_not_called()

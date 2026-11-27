@@ -74,6 +74,7 @@ def main():
     parser.add_argument('--fixture-image', default='onus-remediation-qa:20261120-verified')
     parser.add_argument('--login-page-fixture', action='store_true', help='Root redirects; confirmed login page exceeds 64 KiB')
     parser.add_argument('--dynamic-login-fixture', action='store_true', help='Changing HTML/CSP nonces on a large confirmed login page')
+    parser.add_argument('--git-head-fixture', action='store_true', help='Require corroborated Git HEAD exposure from the candidate Nuclei profile')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     if args.dynamic_login_fixture:
@@ -93,6 +94,12 @@ def main():
 
     def capture_tool(config, job, token, tool):
         raw, observations = original_run_one(config, job, token, tool)
+        if tool == 'nuclei' and args.git_head_fixture:
+            assert b'refs/heads/synthetic-fixture' not in raw, 'Raw Git content retained by scanner'
+            for line in raw.splitlines():
+                if line.strip():
+                    result = json.loads(line)
+                    assert 'request' not in result and 'response' not in result, 'Raw HTTP output retained'
         (output/(tool+'.raw')).write_bytes(raw)
         (output/(tool+'.observations.json')).write_text(json.dumps(observations, indent=2))
         return raw, observations
@@ -185,7 +192,8 @@ def main():
         fixture = create('fixture', lab, image_id(args.fixture_image), ['python', '-u', '/fixture-target.py'],
                          env={'ONUS_FIXTURE_TLS': '1' if args.https else '0',
                               'ONUS_FIXTURE_LOGIN_PAGE': '1' if args.login_page_fixture else '0',
-                              'ONUS_FIXTURE_DYNAMIC_PAGE': '1' if args.dynamic_login_fixture else '0'}, extra=['--mount',
+                              'ONUS_FIXTURE_DYNAMIC_PAGE': '1' if args.dynamic_login_fixture else '0',
+                              'ONUS_FIXTURE_GIT_HEAD': '1' if args.git_head_fixture else '0'}, extra=['--mount',
                          f'type=bind,source={ROOT / "scripts/fixtures/operator_full_target.py"},target=/fixture-target.py,readonly'])
         docker('start', fixture)
         if args.https:
@@ -310,15 +318,25 @@ def main():
         nuclei_matches = [finding for finding in findings['findings'] if finding['type'] == 'missing_csp'
                           and 'nuclei' in finding['found_by']]
         assert bool(nuclei_matches) is (not args.dynamic_login_fixture), findings
+        git_matches = [finding for finding in findings['findings'] if finding['type'] == 'exposed_git_head']
+        assert bool(git_matches) is args.git_head_fixture, findings
+        if args.git_head_fixture:
+            assert len(git_matches) == 1 and 'nuclei' in git_matches[0]['found_by'], git_matches
+            assert git_matches[0]['severity'] == 'Medium', git_matches
+            assert 'refs/heads/synthetic-fixture' not in json.dumps(git_matches), git_matches
         assert any(finding['type'] == 'server_version_exposed' for finding in findings['findings'])
         persisted = json.loads(docker('exec', '-i', backend, 'python', '-B', '-c', INSPECT,
                                      body=scan_id.encode()).stdout)
         assert persisted['target_url'] == target, persisted
         raw = persisted['raw_findings']
+        if args.git_head_fixture:
+            assert 'refs/heads/synthetic-fixture' not in json.dumps(raw), 'Raw Git content persisted'
+            summary['git_head_regression'] = {'finding_count': 1, 'raw_content_persisted': False,
+                                             'scanner_raw_http_omitted': True}
         assert 0 < raw['_tool_http_used'] <= 50, raw
         for module in ('nuclei', 'enumeration', 'webscan'):
             assert raw['_tool_leases'][module]['result']['source'] == 'live_contained_tool'
-            if module == 'nuclei' and args.dynamic_login_fixture:
+            if module == 'nuclei' and args.dynamic_login_fixture and not args.git_head_fixture:
                 assert raw['_tool_leases'][module]['result']['findings'] == []
             else:
                 assert raw['_tool_leases'][module]['result']['findings']

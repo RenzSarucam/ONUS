@@ -1,0 +1,58 @@
+# Local retained images; immutable IDs are checked when supplying named contexts.
+# docker build --network=none -f backend/Dockerfile.original \
+#   --build-context original_tools=docker-image://onus-worker:latest \
+#   --build-context current_runtime=docker-image://onus-dynamic-api:20261125 \
+#   --build-context original_zap=docker-image://onus-vapt-zap:6aa29cf \
+#   --build-context original_assets=.tmp/original-assets/build-input -t onus-original-candidate:20261126 .
+FROM original_tools AS original
+FROM current_runtime AS current
+FROM original_zap AS zap
+FROM original AS runtime
+USER root
+COPY --from=original_assets /libio-socket-ssl-perl_2.081-2_all.deb /libnet-ssleay-perl_1.92-2+b1_amd64.deb /perl-openssl-defaults_7+b1_amd64.deb /tmp/perl-tls/
+RUN printf '%s\n' \
+    '07a9a62d4443cea64cd9fa073a42eecdf04de46a89a2bb370135a7b0bcf262bb  /tmp/perl-tls/libio-socket-ssl-perl_2.081-2_all.deb' \
+    '33b84b99b0374dcc8bf4a339554b06c035189359deb9f0aab431d16b170ca52a  /tmp/perl-tls/libnet-ssleay-perl_1.92-2+b1_amd64.deb' \
+    '49b4e398d9d9f1d767bc7b72fad8cd06ba3f3d12d98a9a942e1519c91159393f  /tmp/perl-tls/perl-openssl-defaults_7+b1_amd64.deb' | sha256sum -c - && \
+    dpkg -i /tmp/perl-tls/*.deb && \
+    perl -MNet::SSLeay -MIO::Socket::SSL -e 'print "Nikto TLS dependencies available\n"' && \
+    rm /tmp/perl-tls/*.deb
+RUN (getent group 1000 || groupadd --gid 1000 onus) && \
+    (getent passwd 1000 || useradd --uid 1000 --gid 1000 --no-create-home --home-dir /tmp onus)
+# Same CPython 3.11.18; retained lock uses <= manylinux_2_28 wheels.
+# Keep the original OS, Ruby/Perl tools, scanner databases and browser libraries.
+# Isolate current Python packages rather than overwriting either /usr tree.
+COPY --from=current /usr/local/lib/python3.11/site-packages/ /opt/current-runtime/
+COPY --from=zap /zap/ /opt/zap/
+COPY --from=zap /usr/lib/jvm/java-17-openjdk-amd64/ /opt/java/
+COPY --from=zap /etc/java-17-openjdk/ /etc/java-17-openjdk/
+COPY --from=zap /etc/ssl/certs/java/ /etc/ssl/certs/java/
+COPY --from=original_assets /nuclei-templates.zip /tmp/nuclei-templates.zip
+COPY scripts/original_runtime_inventory.py scripts/prepare_original_assets.py /app/scripts/
+RUN python /app/scripts/prepare_original_assets.py --archive /tmp/nuclei-templates.zip \
+    --sha256 248c2a5aa53474c8f275ec3ba3887643f074b8018737138f04d254d56fac3b4f \
+    --output /opt/onus-assets && rm /tmp/nuclei-templates.zip && \
+    ln -s /opt/zap/zap.sh /usr/local/bin/zap.sh && \
+    mkdir -p /zap/wrk
+RUN mkdir -p /opt/onus-assets/wordlists && \
+    cp /opt/wordlists/common.txt /opt/wordlists/directories.txt /opt/onus-assets/wordlists/ && \
+    chmod a+x /root && chmod -R a+rX /opt/onus-assets && \
+    printf '%s\n' '47fb86ca6fb3f97e5491161581900d6d99851fb16764eacddf16aa85617c956a  /opt/wordlists/common.txt' \
+      '2e58212afcc76205e1274e47e22e2550a8ae8a6bd40b893716d9279aca817b60  /opt/wordlists/directories.txt' | sha256sum -c -
+RUN rm -rf /app/backend /app/migrations
+WORKDIR /app
+COPY backend/ /app/backend/
+COPY backend/restored_scanners/vapt_form_auth.js /zap-scripts/vapt_form_auth.js
+COPY migrations/ /app/migrations/
+COPY alembic.ini /app/
+COPY scripts/original_runtime_inventory.py /app/scripts/original_runtime_inventory.py
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app/backend:/opt/current-runtime \
+    PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright \
+    NUCLEI_TEMPLATES_DIRECTORY=/opt/onus-assets/nuclei \
+    ONUS_ORIGINAL_TEMPLATES=/opt/onus-assets/nuclei \
+    JAVA_HOME=/opt/java PATH=/opt/java/bin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin \
+    HOME=/tmp
+WORKDIR /app/backend
+USER 1000:1000
+CMD ["python", "-m", "celery", "-A", "tasks.celery_app", "worker", "--loglevel=info"]

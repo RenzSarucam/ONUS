@@ -6,11 +6,22 @@ from tasks.base_task import build_module_result
 
 
 def enabled(domain, mode="quick"):
+    if getattr(mode, 'execution_profile', 'bounded') == 'original':
+        return False
     if getattr(mode, 'target', None) is not None:
         return mode.target.host == domain
     return (os.environ.get("ONUS_SHARED_TECH") == "1" and mode in ("quick", "full") and
             ((domain != "juiceshop.test" and os.environ.get("ONUS_APPROVED_HTTP") == "1") or
              (domain == "juiceshop.test" and (mode == "quick" or os.environ.get("ONUS_LAB_FULL") == "1"))))
+
+
+def enabled_for_scan(scan):
+    """Consult durable job scope, including when a worker's config changed."""
+    if getattr(scan, 'execution_profile', None) == 'original':
+        return False
+    if getattr(scan, 'authorization_policy', None) == 'operator_confirmation':
+        return True
+    return enabled(scan.domain, scan.scan_type)
 
 
 def derive(parent, scan_id, domain):

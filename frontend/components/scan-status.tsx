@@ -120,9 +120,10 @@ export function ScanStatus({ jobId }: { jobId: string }) {
   const scanStatus = status?.status ?? 'queued'
   const progress = status?.progress ?? 0
   const moduleMap = status?.modules ?? {}
-  const orderedModules = Object.keys(moduleMap).map((id) =>
-    modules.find((m) => m.id === id) ?? { id, label: id, icon_hint: '', description: '' },
-  )
+  const orderedModules = Object.keys(moduleMap).map((id) => {
+    const module = modules.find((m) => m.id === id) ?? { id, label: id, icon_hint: '', description: '' }
+    return { ...module, description: status?.module_descriptions?.[id] ?? module.description }
+  })
 
   const awaiting =
     scanStatus === 'awaiting_user_decision' && status?.module_errors
@@ -148,7 +149,7 @@ export function ScanStatus({ jobId }: { jobId: string }) {
             <p className="tnum font-mono text-[18px] font-medium text-ink">{formatElapsed(elapsed)}</p>
           </div>
           <StatusPill status={scanStatus} />
-          {status && (scanStatus === 'queued' || scanStatus === 'running') && (
+          {status && (scanStatus === 'queued' || scanStatus === 'running' || scanStatus === 'analysing') && (
             <button type="button" className="text-sm text-ink-dim underline" onClick={() => handleDecide('cancel')}>
               Cancel scan
             </button>

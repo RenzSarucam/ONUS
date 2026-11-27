@@ -21,7 +21,7 @@ ORIGIN = "http://127.0.0.1:8080"
 def invocation(tool):
     """No target, templates, arguments or executable can come from job input."""
     if tool == "nuclei":
-        return (["/opt/onus/bin/nuclei", "-u", ORIGIN, "-t", "/opt/onus/csp.yaml", "-jsonl", "-silent",
+        return (["/opt/onus/bin/nuclei", "-u", ORIGIN, "-t", "/opt/onus/csp.yaml,/opt/onus/git-head.yaml", "-jsonl", "-silent", "-omit-raw",
             "-disable-update-check", "-no-interactsh", "-rate-limit", "2", "-concurrency", "1",
             "-bulk-size", "1", "-retries", "0", "-timeout", "5"], 45, None, {0})
     if tool == "ffuf":

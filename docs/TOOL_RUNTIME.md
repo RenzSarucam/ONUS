@@ -83,6 +83,17 @@ operational container removal, service restart or database cleanup is used.
 
 - Nuclei: one repository-owned CSP-absence template, corroborated by a complete
   successful proxy observation. This is not a general CVE template catalogue.
+  The 26 November source candidate adds a fixed `/.git/HEAD` check. It requires
+  a complete HTTP 200 response of at most 1024 bytes independently recognized
+  by the trusted proxy, and retains only a boolean and fingerprint. Supported
+  HEAD forms are simple ASCII branch references (letters, digits, `_`, `-`,
+  `/`) and lowercase 40/64-character detached object IDs. Other valid Git ref
+  forms are outside this bounded grammar. Conflicting repeated bodies are
+  refused. No Git objects, credentials or repository reconstruction are tested.
+  The four-request/60-second lease is unchanged. Separate candidate images
+  passed authenticated synthetic HTTPS/browser-to-PDF acceptance on 26 November;
+  see [current status](CURRENT_STATUS.md). They are **not activated in the
+  owner's installation**; its earlier accepted images remain CSP-only.
 - FFUF: six fixed candidate paths, compared with a separately recorded baseline.
   Distinct responses are informational observations, not proof of a vulnerability.
 - Web Scan: fixed ZAP baseline, Nikto and Katana commands. Current parsers support

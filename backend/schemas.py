@@ -106,6 +106,7 @@ def normalize_domain(v: str) -> str:
 
 
 class ScanRequest(BaseModel):
+    execution_profile: Optional[Literal['bounded', 'original']] = None
     domain: str
     authorization_policy: Optional[Literal['managed', 'operator_confirmation']] = None
     target_url: Optional[str] = None
@@ -279,6 +280,8 @@ class AuthUserResponse(BaseModel):
 
 
 class ScanStatusResponse(BaseModel):
+    execution_profile: Literal['bounded', 'original'] = 'bounded'
+    module_descriptions: Dict[str, str] = Field(default_factory=dict)
     job_id: UUID
     domain: str
     status: str
@@ -328,6 +331,8 @@ class ScanModuleInfo(BaseModel):
 
 
 class ScanModulesResponse(BaseModel):
+    execution_profile: Literal['bounded', 'original'] = 'bounded'
+    requires_original_runtime: bool = False
     authorization_policy: Literal['managed', 'operator_confirmation'] = 'managed'
     requires_operator_confirmation: bool = True
     requires_developer_approval: bool = True

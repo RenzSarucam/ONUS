@@ -45,6 +45,7 @@ export interface AuthConfigWire {
 export type ScanMode = 'quick' | 'full'
 
 export interface ScanRequestBody {
+  execution_profile?: 'bounded' | 'original'
   authorization_policy?: 'managed' | 'operator_confirmation'
   approval_id?: string
   domain: string
@@ -88,6 +89,8 @@ export interface ScanResponse {
 
 // ── Status ──────────────────────────────────────────────────────────────────
 export interface ScanStatusResponse {
+  execution_profile?: 'bounded' | 'original'
+  module_descriptions?: Record<string, string>
   job_id: string
   domain: string
   status: ScanStatus
@@ -265,6 +268,7 @@ export async function submitScan(body: ScanRequestBody): Promise<ScanResponse> {
 }
 
 export interface ScanCapabilities {
+  execution_profile?: 'bounded' | 'original'
   modules: ScanModuleInfo[]
   credentialed_scans_available?: boolean
   authorization_policy: 'managed' | 'operator_confirmation'
