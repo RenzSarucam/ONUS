@@ -8,6 +8,12 @@ zap-scripts/vapt_form_auth.js. The original task files map one-to-one to this
 package; verifier.py comes from backend/analysis/verifier.py.
 
 Compatibility changes:
+* Anonymous OWASP test families overlap at most two at a time with separate
+  cookie/header snapshots and copied confirmed-origin context. Authenticated
+  checks keep their original shared-session order. Payloads, URL coverage and
+  retries remain unchanged. Cooperative request cancellation and daemon worker
+  teardown preserve timely supervised soft-timeout results, including finished
+  families from the current URL.
 * Remove Celery app imports and decorated dispatcher functions. Keep the
   original pure scanner logic, payloads, finding classes, parsers and tools.
 * Reuse current tasks.base_task normalization, result schema, tool version

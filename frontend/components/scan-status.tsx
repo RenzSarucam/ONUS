@@ -116,7 +116,9 @@ export function ScanStatus({ jobId }: { jobId: string }) {
   }
 
   const startedMs = status?.started_at ? new Date(status.started_at).getTime() : null
-  const elapsed = startedMs ? now - startedMs : 0
+  const completedMs = isTerminal && status?.completed_at ? new Date(status.completed_at).getTime() : null
+  const elapsed = startedMs && Number.isFinite(startedMs)
+    ? Math.max(0, (completedMs && Number.isFinite(completedMs) ? completedMs : now) - startedMs) : 0
   const scanStatus = status?.status ?? 'queued'
   const progress = status?.progress ?? 0
   const moduleMap = status?.modules ?? {}

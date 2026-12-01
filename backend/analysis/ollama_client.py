@@ -1610,12 +1610,16 @@ def _post_json(url, *, json, headers, timeout):
 
 def _call_ollama(shaped, overflow, domain, target_profile, scan_stats, platform, *, timeout):
     """Original provider wire contracts; models supply prose, never scoring."""
+    # Short wire IDs reduce copying mistakes and tokens; stored IDs never change.
+    identities = {f'F{i+1}': row['finding_id'] for i, row in enumerate(shaped)}
+    wire = [dict(row, finding_id=alias) for alias, row in zip(identities, shaped)]
     note = f'{overflow} additional findings are omitted from individual descriptions. '
     if platform:
         note += f'Hosting platform: {platform} (managed; user does not control server/TLS configuration). '
     note += f'Target environment: {json.dumps(target_profile)[:2000]}. '
-    content = (f'{note}Analyze these VAPT findings for {domain[:253]}: {json.dumps(shaped)}. '
-               f'Full scan totals: {json.dumps(scan_stats)}.')
+    content = (f'{note}Analyze these VAPT findings for {domain[:253]}: {json.dumps(wire)}. '
+               f'Full scan totals: {json.dumps(scan_stats)}. '
+               'Return every submitted finding_id exactly once, in the submitted order.')
     messages = [{'role': 'system', 'content': _SYSTEM_PROMPT}, {'role': 'user', 'content': content}]
     if settings.LLM_PROVIDER == 'github':
         if not settings.GITHUB_MODELS_TOKEN:
@@ -1631,8 +1635,20 @@ def _call_ollama(shaped, overflow, domain, target_profile, scan_stats, platform,
         raw = choice['message']['content']
     elif settings.LLM_PROVIDER == 'ollama':
         headers = {'Authorization': 'Bearer '+settings.OLLAMA_AUTH_TOKEN} if settings.OLLAMA_AUTH_TOKEN else {}
+        identity_schema = {'type': 'string'}
+        if identities:
+            identity_schema['enum'] = list(identities)
+        prose = {'type': 'string', 'minLength': 1}
+        schema = {'type': 'object', 'additionalProperties': False,
+            'required': ['executive_summary', 'findings'], 'properties': {
+                'executive_summary': prose,
+                'findings': {'type': 'array', 'minItems': len(wire), 'maxItems': len(wire),
+                    'items': {'type': 'object', 'additionalProperties': False,
+                        'required': ['finding_id', 'description', 'remediation'],
+                        'properties': {'finding_id': identity_schema,
+                            'description': prose, 'remediation': prose}}}}}
         response = _post_json(settings.OLLAMA_URL.rstrip('/')+'/api/chat',
-            json={'model': settings.OLLAMA_MODEL, 'format': 'json', 'stream': False,
+            json={'model': settings.OLLAMA_MODEL, 'format': schema, 'stream': False,
                   'keep_alive': 0, 'options': {'temperature': 0.1, 'num_predict': 4096, 'num_ctx': 8192,
                                             'use_mmap': True},
                   'messages': messages}, headers=headers, timeout=timeout)
@@ -1652,6 +1668,9 @@ def _call_ollama(shaped, overflow, domain, target_profile, scan_stats, platform,
         raise ValueError('Invalid AI summary')
     if not isinstance(result['findings'], list):
         raise ValueError('Invalid AI findings')
+    for item in result['findings']:
+        if isinstance(item, dict) and isinstance(item.get('finding_id'), str):
+            item['finding_id'] = identities.get(item['finding_id'], item['finding_id'])
     return result
 
 

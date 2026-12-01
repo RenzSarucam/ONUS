@@ -287,6 +287,7 @@ class ScanStatusResponse(BaseModel):
     status: str
     progress: int
     started_at: Optional[datetime]
+    completed_at: Optional[datetime] = None
     modules: Dict[str, str]
     # Only populated while status == 'awaiting_user_decision' - the operator
     # decision modal's reason for existing is showing exactly what failed.
@@ -299,7 +300,7 @@ class ScanStatusResponse(BaseModel):
     queue_position: Optional[int] = None
     waiting_for_capacity: bool = False
 
-    @field_serializer('started_at')
+    @field_serializer('started_at', 'completed_at')
     def _serialize_started_at(self, dt: Optional[datetime]) -> Optional[str]:
         """
         Always emit an explicit UTC-marked ISO8601 string, regardless of

@@ -1,6 +1,6 @@
 # ONUS continuation memory
 
-Updated 27 November 2026, Australia/Perth. This is the active handoff.
+Updated 1 December 2026, Australia/Perth. This is the active handoff.
 
 ## User's intent
 
@@ -12,9 +12,161 @@ instruction is to keep this memory ready so typing `continue` resumes the work.
 
 ## Current task and stopping point
 
-### Active deployment checkpoint (27 November 2026)
+### Active deployment checkpoint (1 December 2026)
 
-### AI and original scanner restoration COMPLETE (authoritative)
+### Latest report-quality review (1 December; no code changes)
+
+User supplied D:/RenzProject/ROP ONUS report.pdf and another developer's criticism.
+Read all18pages locally/network-none, no target requests. SHA256
+96e81d87a9d912df917c1b7420514ea2ffc84b7fdf22a4aa6bd606fd327c21ce.
+Extraction `.tmp/rop-report-review/extracted.json`/extracted.txt. It is original
+27Nov scan a3858333-f82f-4eea-9a38-5b9944926314, not a new Dec1 scan. PDF states
+36findings:0confirmed/36probable;5Medium/11Low/20Info,11/100lowrisk, INCOMPLETE.
+Important defects identified (still present in current source; speed fixes do
+not establish accuracy):
+- pp2,5-7 missingCSP/Permissions/XContent/Referrer claims conflict with pp14-15
+  header-present evidence. URLs /rop/login vs/rop/login/ and HTTP403vs200 differ;
+  require per-response context, cannot assume same response or global absence.
+- p3 XSRF-TOKEN missingHttpOnly5.4 and adviceaddHttpOnly is potentiallywrong for
+  Laravel/Axios-style JS-readable CSRF cookies (framework not proven from PDF).
+  Official Laravel12 CSRF docs explain JS reads XSRF-TOKEN for X-XSRF-TOKEN.
+  Header scanner currently flags all cookies uniformly without purpose context.
+- p4 HSTS Medium4.2 plusp7duplicateLow on HTTP IP target is misapplied. RFC6797
+  8.1/8.1.1 ignoresHSTSoverHTTP and excludesIP-literalhosts. HTTPS/domain transport
+  posture still needs review; simply addingHSTS on this HTTP IP is not valid fix.
+- p5 24JS-only endpointsLow3.1 is a scanner coverage comparison, not demonstrated
+  appvulnerability. Currentwebscan comparesKatana URLs to ZAP ALERT URLs (not
+  fullspiderinventory) and runs comparison even whenZAPfailed. Critical semantics
+  bug: noZAPalerts does not mean spider neverdiscovered URLs.
+- p14 endpoint descriptions claim existence despite404/blankstatus; p13IPURL
+  labelledsubdomain. These are inventory/classification problems.
+- pp13/16 show403, but PDF does not prove firewall/WAFcause. p17NoWAFdetected is
+  nondetection, not proofabsence. pp18ZAPfailed/TLSHTTPskip/IDORnotassessed.
+- Securecookie/sessionHTTP,CSPunsafe-inline/eval and openRPC/SMB/MySQL/VNC ports
+  can merit deployment/hardening review; report alone does not prove exploit,
+  publicexposure, SQLi, IDOR, or justifyblanketapplicationcodechanges.
+No target scans, owner data/report edits or deployment changes for this review.
+If user asks to fix report accuracy next: preserve history/design, add failing
+regressions for applicability/cookiepurpose/crawlcoverage/responsecontext first.
+
+### Performance restoration COMPLETE (1 December 2026; authoritative)
+
+Live app http://127.0.0.1:23000 is healthy. The owner requested faster scans;
+new performance/timer/AI reliability changes are deployed and verified.
+
+- Backend/worker `onus-original-speed:20261127`:
+  `sha256:31401c6948abe4be21ea3999bba8adf56d8bc27f54cc4f77900771f1fcb29c90`.
+- Frontend `onus-original-frontend-speed:20261127`:
+  `sha256:83796c7c6c8f7115645be01dffcafe742a54cda180e8748e6f0744dd6d5ce547`.
+  Build verifies all65source files plus2build inputs; carried provenance matches
+  current frontend hashes. Current visual design remains unchanged.
+- AI remains contained Ollama4da5867/modelQwen2.5:3B,4GiB/4CPUs/repack1,
+  private internal network/read-only weights/no host port/unload after response.
+  Owner-selected AI_MAX_FINDINGS3 and scanner multiplier3 retained. Original7B
+  model retained; rejected native Windows runtime stays off.
+- Anonymous OWASP families overlap at most2, separate sessions/copied confirmed
+  scope. Authenticated families remain ordered on their original shared session.
+  Same payloads/URLs/retries/timeouts; soft deadlines stop queued/new requests
+  promptly and retain finished family findings. No coverage was removed.
+- Terminal timer now uses persisted completed_at, explicitlyUTC. Active timer
+  retains ticker. Historical scans/PDFs are not rewritten.
+- Ollama output is schema-constrained with short batch-local wireIDs mapped
+  back to unchanged original findingIDs. Numeric scores stay deterministic.
+  Actual failed91finding workload replay passed with ONE provider request,
+  all3explanations/numeric invariance/PDF text verified (577.28s). Earlier loose
+  response retry/fallback run is retained as failed, not relabelled successful.
+
+Final evidence:
+
+- Suite855passed/25skipped/32subtests,23browser tests and TypeScript passed.
+  `.tmp/onus-speed-structured-suite.log`, `.tmp/onus-speed-browser-suite.log`,
+  `.tmp/onus-speed-typecheck.log`. Independent reviews have no remaining blockers.
+- Final controlled latency benchmark: same21original requests/results,
+  sequential0.851s vsparallel0.539s (1.58x). Actual guarded HTTP fixture confirms
+  same requests and peak2. `.tmp/onus-owasp-speed-benchmark.json` includes final
+  sourceSHA. This is NOT a measured real-owner-target overall speedup.
+- Exact-release authenticated HTTPS Full/native/all8modules, JSON login,
+  cancellation cleanup, actualAI, browser and matching browser/API PDF passed:
+  `.tmp/onus-speed-structured-full-20261201/summary.json`, scan
+  dfde8a9b-eecc-45d5-bbad-b6e036a859e8. PDF229490bytes SHA256
+  1bb0a5175dd15823b1513e6e2a92b379e1d5b646e2dafeca96d266330e9d4eff.
+  All owned test resources cleaned. Sourceproof169backend/migration files:
+  `.tmp/onus-speed-source-proof-20261201.json`.
+- Backed-up cutover passed, private backup
+  D:/ONUS-current-local/backup-speed-20261201-083007/. Actual pg_dump restored
+  and compared in isolated PostgreSQL. All8complete non-version table hashes,
+  including scan execution_profile and storedPDF bytes, preserved:1user,
+  11scans,6reports;3cancelled/6complete/2failed. Revisionc35bd8902e61 unchanged.
+  `.tmp/onus-speed-cutover-20261201.log`. No owner target scanned/retried.
+- Actual deployed worker AI/scoring/PDF-text probe passed without DB writes:
+  `.tmp/onus-speed-deployed-probe/summary.json`. Saved start.ps1 exits0; source,
+  broker/currentworker, livehomepage/sign-in/readiness200 and original8modules
+  pass. `.tmp/onus-speed-postdeploy-http.json`,
+  `.tmp/onus-speed-startup-verification.log`.
+- Final post-startup verification:
+  `.tmp/onus-speed-final-verification.json`: all8table hashes unchanged,
+  4app/AIserviceshealthy, actualstoredendUTC/elapsed verified, source/broker/
+  liveHTTP/actualAI/PDF verified and model unloaded. Private deployment-status
+  records current images and performance evidence.
+
+1December recovery: Docker Desktop engine was stopped, so it was started from
+LOCALAPPDATA/Programs/DockerDesktop/Docker Desktop.exe. PostgreSQL recovered
+normally and became healthy. Broker recovered. No global startup settings were
+changed. Old interruptedNov27Full had no summary and is NOT accepted;
+16owned resources cleaned with evidence retained. Check Docker first for a
+future availability report; do not replace/delete databases or historical PDFs.
+
+Next continuation: work is complete; inspect current health/user's next request.
+Do not redo deployment or auto-launch owner target scans. CPU AI still takes
+minutes; no fixed real-target duration is promised. Known old target ZAP startup
+failure below has not been proved fixed on that target; diagnostics were deleted
+by the old runner. Controlled fixtures do not prove public DNS/WHOIS/subdomain
+behavior, real CVE exploitation or comprehensive real-target parity. Keep backups,
+models/design/accounts/reports and all intentional uncommitted changes.
+Spec/plan: docs/superpowers/{specs,plans}/2026-11-27-scan-performance*.md.
+
+### Latest owner scan diagnosis (27 November; follow-up)
+
+Latest timing question: screenshot Complete/31:40 overstates actual job duration.
+For scan a3858333, DB start06:37:55.821610UTC/end07:01:47.762886UTC =1431.94s
+(23m52s). Collector timestamp06:53:09.481260UTC means collection15m14s, subsequent
+verification/AI/PDF8m38s. OWASP911.26s (15m11s) is the collection bottleneck;
+Web305.44s (5m05s), Recon116.2s/Nuclei114.96s overlap, do not add all durations.
+ai_unavailable=false. UI bug identified read-only: scan-status.tsx computes elapsed
+as browser `now - started_at` and terminal polling/ticker stop without using
+completed_at; opening/returning after completion can overstate duration. Not
+fixed/deployed in this explanation-only turn. Preserve existing design and data.
+
+User asked why screenshot shows TLS skipped/Web Scan partial. Read-only DB
+inspection matched new original-profile scan
+`a3858333-f82f-4eea-9a38-5b9944926314`, target
+`http://10.10.99.81:99/rop/login`. At inspection status=analysing; do not restart,
+cancel or overwrite it. Module results:6 success, TLS skipped, Web Scan partial.
+TLS exact reason: `TLS not applicable to an HTTP target` (correct applicability).
+Web Scan: Katana and Nikto success, ZAP failed/incomplete,31 findings preserved,
+305.44s duration. Saved error mentions startup/scan budget/connection failure;
+it does NOT distinguish the exact ZAP cause. No missing tools/assets recorded.
+Follow-up inspection at user's request: local ZAP tool record lacks `ready`,
+whereas process facade sets it immediately after successful local API readiness.
+Worker RestartCount0, memory.events max/oom/oom_kill all0, no retained Docker OOM
+events. Original per-scan ZAP home and runner stderr are deleted by supervisor's
+TemporaryDirectory/TemporaryFile cleanup; launcher stdout/stderr go to DEVNULL.
+Thus original detailed Java/bind/readiness error cannot be recovered now.
+Network-none disposable startup probe on exact deployed image/resources passed:
+ZAP2.17.0 ready8.13s, no target requests, probe container cleaned. Evidence
+`.tmp/onus-zap-startup-probe.json` (logs retained), script
+`.tmp/probe_zap_startup.py`. This does NOT establish that original scan's ZAP
+problem is fixed or identify the exact underlying cause; only startup/readiness
+stage is implicated. To diagnose recurrence, preserve bounded, sanitized startup
+diagnostics before cleanup and reproduce in an owned fixture; no owner target
+rescan, source change or deployment was performed. Scan now complete at
+2026-11-27 07:01:47 UTC; historical partial/skipped results preserved.
+Fixture acceptance does not establish success on this real target. If user asks
+to fix ZAP, inspect retained diagnostics/reproduce safely; do not merely relabel
+partial as complete. No target requests, rescan, DB writes or deployment changes
+were made for this explanation. AI is a separate stage from these collector results.
+
+### Historical AI restoration (27 November; superseded by performance release above)
 
 The owner requested restoring the original AI, then explicitly chose faster
 reports: an AI summary plus the three highest-priority AI-routed findings.

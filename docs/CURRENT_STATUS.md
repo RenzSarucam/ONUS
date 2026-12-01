@@ -1,4 +1,4 @@
-# ONUS current status — 27 November 2026
+# ONUS current status — 1 December 2026
 
 **Owner clarification:** restore original open-source ONUS functionality while
 retaining the current visual design. The Git HEAD increment below is not the
@@ -14,8 +14,8 @@ profile and all eight modules. The current visual design is retained.
 The exact release passed authenticated HTTPS Full scanning with real native
 tools, JSON login, cancellation cleanup, browser login and matching browser/API
 PDF download, with actual local AI. Evidence:
-`.tmp/onus-ai-fast3-full-20261127/summary.json`.
-The fresh offline suite passed 846 tests and 32 subtests, with 25 skips.
+`.tmp/onus-speed-structured-full-20261201/summary.json`.
+The fresh offline suite passed 855 tests and 32 subtests, with 25 skips.
 
 AI report writing is restored and verified inside the deployed worker. The owner
 selected faster local reports: Qwen2.5 3B writes the summary and explanations for
@@ -26,18 +26,26 @@ model unloading. CPU generation takes minutes and varies with host load.
 
 Cutover used a private database/config backup, proved the actual dump restored
 correctly in isolated PostgreSQL, and applied additive migration `c35bd8902e61`.
-All historical data hashes, including PDFs, were preserved: 1 account, 9 scans,
-4 reports. No owner target was scanned or retried. Startup source verification
+All historical data hashes, including PDFs, were preserved: 1 account, 11 scans,
+6 reports. No owner target was scanned or retried. Startup source verification
 and the current-worker legacy broker checks pass.
 
 Backend/worker image:
-`sha256:74c7508c1c89be90fc1301bc4d80804e9637b6e190896b942d1e92d9caafdfc4`.
+`sha256:31401c6948abe4be21ea3999bba8adf56d8bc27f54cc4f77900771f1fcb29c90`.
 Frontend image:
-`sha256:ab494cad93f68ad04ca1b23341d2046e48176d0bc59e4e5008db22a961085445`.
+`sha256:83796c7c6c8f7115645be01dffcafe742a54cda180e8748e6f0744dd6d5ce547`.
 
 Controlled fixtures demonstrate these execution paths; they do not establish
 public DNS/WHOIS/subdomain coverage or real CVE exploitation. See the current
 [handoff](CONTINUE_ONUS.md) for exact evidence, private backup pointer and limits.
+
+Anonymous OWASP checks now overlap two independent families while retaining
+the original payloads and coverage. Authenticated checks stay ordered. The final
+controlled latency benchmark was1.58x faster with the same21requests; real-target
+overall speedup has not been measured. Completed elapsed time now uses the stored
+finish timestamp. Constrained local AI output avoids the observed malformed
+response retry on the saved workload. Final live verification passed:
+`.tmp/onus-speed-final-verification.json`.
 
 ## Historical bounded-profile work
 

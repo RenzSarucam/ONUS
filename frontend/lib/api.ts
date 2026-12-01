@@ -96,6 +96,7 @@ export interface ScanStatusResponse {
   status: ScanStatus
   progress: number
   started_at: string | null
+  completed_at?: string | null
   modules: Record<string, ModuleStatus>
   module_errors?: Record<string, string> | null
   can_retry?: boolean | null

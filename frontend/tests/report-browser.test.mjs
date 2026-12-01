@@ -23,6 +23,11 @@ before(async () => {
 })
 after(async()=>{await browser?.close()})
 
+test('completed scan elapsed uses persisted finish time when reopened later',async()=>{
+ const {context,page}=await fixture('/status',pathname=>pathname==='/api/scan/modules'?{modules:[]}:{job_id:'fixture',domain:'fixture.example',status:'complete',progress:100,started_at:'2026-11-27T06:37:55Z',completed_at:'2026-11-27T07:01:47Z',modules:{}})
+ try{await page.getByText('23:52',{exact:true}).waitFor()}finally{await context.close()}
+})
+
 test('historical scan descriptions remain bounded after restoring original tools',async()=>{
  const {context,page}=await fixture('/status',pathname=>pathname==='/api/scan/modules'?{modules:[{id:'headers',label:'Headers',description:'Original expanded scanner coverage.',icon_hint:'list'}]}:{job_id:'fixture',domain:'fixture.example',status:'analysing',progress:80,started_at:new Date().toISOString(),execution_profile:'bounded',module_descriptions:{headers:'Historical bounded header check.'},modules:{headers:'complete'}})
  try{await page.getByText('Headers',{exact:true}).waitFor();assert.equal(await page.getByText('Historical bounded header check.').count(),1);assert.equal(await page.getByText('Original expanded scanner coverage.').count(),0)}finally{await context.close()}

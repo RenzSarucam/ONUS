@@ -45,6 +45,26 @@ def test_analysis_calls_model_and_preserves_input_scores(provider):
     assert post.call_args.kwargs['json']['options'].get('use_mmap') is True
 
 
+def test_local_ai_uses_short_ids_and_constrained_response_shape(provider):
+    post, response = provider
+    response.json.return_value = {'message': {'content': json.dumps({
+        'executive_summary': 'Synthetic fixture summary.',
+        'findings': [{'finding_id': 'F1', 'description': 'The fixture returned an error.',
+                      'remediation': '1) Use parameterized database queries.'}]})}}
+    original_id = 'native-finding-with-a-long-identifier-0123456789abcdef'
+    value = ai.analyse([finding(original_id)], 'synthetic.fixture.invalid')
+    assert value['ai_unavailable'] is False
+    assert set(value['descriptions']) == {original_id}
+    payload = post.call_args.kwargs['json']
+    assert '"finding_id": "F1"' in payload['messages'][1]['content']
+    assert original_id not in payload['messages'][1]['content']
+    schema = payload['format']
+    assert schema['required'] == ['executive_summary', 'findings']
+    items = schema['properties']['findings']
+    assert items['minItems'] == items['maxItems'] == 1
+    assert items['items']['properties']['finding_id']['enum'] == ['F1']
+
+
 def test_large_reports_batch_the_same_selected_ids_and_full_totals(provider):
     post, response = provider
     submitted = []
@@ -62,8 +82,8 @@ def test_large_reports_batch_the_same_selected_ids_and_full_totals(provider):
     post.side_effect = answer
     result = ai.analyse([finding(str(i)) for i in range(55)], 'synthetic.fixture.invalid')
     assert result['ai_unavailable'] is False
-    assert submitted == [str(i) for i in range(50)]
-    assert set(result['descriptions']) == set(submitted)
+    assert len(submitted) == 50 and set(submitted) == {'F1', 'F2', 'F3'}
+    assert set(result['descriptions']) == {str(i) for i in range(50)}
 
 
 def test_local_report_limit_preserves_priority_and_full_summary_context(provider, monkeypatch):

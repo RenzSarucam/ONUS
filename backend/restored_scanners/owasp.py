@@ -5,6 +5,9 @@ import logging
 import re
 import time
 import urllib.parse
+from contextvars import copy_context
+from queue import Empty, Queue
+from threading import Event, Thread
 import urllib3
 from html.parser import HTMLParser
 from typing import List, Optional
@@ -888,6 +891,97 @@ def _login_result_finding(login_result: dict, domain: str) -> Optional[dict]:
     )
 
 
+def _run_test_families(session, url, domain, scan_id, tests, start, *, parallel):
+    """Overlap independent anonymous checks; authenticated state stays ordered."""
+    def invoke(test_fn, client):
+        if time.monotonic() - start > _OWASP_TIME_BUDGET_SECONDS:
+            return [], True
+        try:
+            return test_fn(client, url, domain), False
+        except SoftTimeLimitExceeded:
+            raise
+        except Exception as error:
+            logger.error('owasp %s failed for scan %s (%s)',
+                         test_fn.__name__, scan_id, type(error).__name__)
+            return [], False
+
+    stopped = Event()
+
+    def independent(test_fn):
+        # Requests sessions are mutable; never share one across worker threads.
+        with _make_session(None) as client:
+            client.headers.update(session.headers)
+            client.cookies.update(session.cookies.copy())
+            request = client.request
+            def checked_request(*args, **kwargs):
+                if stopped.is_set():
+                    raise SoftTimeLimitExceeded()
+                return request(*args, **kwargs)
+            client.request = checked_request
+            return invoke(test_fn, client)
+
+    findings = []
+    if parallel:
+        pending, completed = Queue(), Queue()
+        for index, fn in enumerate(tests):
+            pending.put((index, copy_context(), fn))
+        def worker():
+            while not stopped.is_set():
+                try:
+                    index, context, fn = pending.get_nowait()
+                except Empty:
+                    return
+                try:
+                    result = context.run(independent, fn)
+                except BaseException as error:
+                    result = error
+                completed.put((index, result))
+        # Daemon threads do not delay the runner's timeout-result serialization.
+        # The supervisor always tears down the entire process group afterwards.
+        workers = [Thread(target=worker, daemon=True) for _ in range(min(2, len(tests)))]
+        results = [None] * len(tests)
+        try:
+            for thread in workers:
+                thread.start()
+            received = 0
+            while received < len(tests):
+                try:
+                    index, result = completed.get(timeout=.1)
+                except Empty:
+                    continue
+                received += 1
+                if isinstance(result, BaseException):
+                    raise result
+                results[index] = result
+        except SoftTimeLimitExceeded as error:
+            stopped.set()
+            while True:
+                try:
+                    index, result = completed.get_nowait()
+                except Empty:
+                    break
+                if not isinstance(result, BaseException):
+                    results[index] = result
+            error.partial_findings = [item for result in results if result is not None
+                                      for item in result[0]]
+            raise
+        finally:
+            stopped.set()
+        for items, _ in results:
+            findings.extend(items)
+        return findings, any(hit for _, hit in results)
+    try:
+        for fn in tests:
+            items, hit = invoke(fn, session)
+            findings.extend(items)
+            if hit:
+                return findings, True
+    except SoftTimeLimitExceeded as error:
+        error.partial_findings = findings
+        raise
+    return findings, False
+
+
 def scan_owasp(scan_id: str, domain: str, auth: dict = None) -> dict:
     """
     Pure half (runs locally or on Modal via tasks.dispatch). `auth` is passed in
@@ -953,20 +1047,9 @@ def scan_owasp(scan_id: str, domain: str, auth: dict = None) -> dict:
         tested = 0
         budget_hit = False
         for url in discovered:
-            for test_fn in active_tests:
-                # Checked before EVERY test so a slow URL's test set can't run
-                # straight into the hard timeout - the moment the budget is spent
-                # we stop and return what we've found so far as 'partial'.
-                if time.monotonic() - start > _OWASP_TIME_BUDGET_SECONDS:
-                    budget_hit = True
-                    break
-                try:
-                    findings.extend(test_fn(session, url, domain))
-                except SoftTimeLimitExceeded:
-                    raise
-                except Exception as e:
-                    logger.error("owasp %s failed for scan %s (url=%s): %s",
-                                 test_fn.__name__, scan_id, url, e)
+            items, budget_hit = _run_test_families(session, url, domain, scan_id,
+                active_tests, start, parallel=auth is None)
+            findings.extend(items)
             if budget_hit:
                 logger.warning("owasp: %ds time budget reached for scan %s after %d/%d URLs "
                                "- returning partial with findings so far",
@@ -987,7 +1070,8 @@ def scan_owasp(scan_id: str, domain: str, auth: dict = None) -> dict:
                 duration_seconds=time.monotonic() - start)
         return build_module_result(MODULE, findings, {}, status='success',
                                     duration_seconds=time.monotonic() - start)
-    except SoftTimeLimitExceeded:
+    except SoftTimeLimitExceeded as error:
+        findings.extend(getattr(error, 'partial_findings', []))
         logger.warning("owasp hit its soft time limit for scan %s", scan_id)
         return build_module_result(MODULE, findings, {}, status='timeout',
                                     error='Module exceeded its soft time limit',

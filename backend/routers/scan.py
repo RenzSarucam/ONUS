@@ -657,6 +657,7 @@ def get_scan_status(scan_id: UUID, http_request: Request, db: Session = Depends(
         status=scan.status.value,
         progress=_compute_progress(scan),
         started_at=scan.started_at,
+        completed_at=scan.completed_at,
         modules=scan.module_statuses or {},
         module_errors=module_errors,
         can_retry=can_retry,
