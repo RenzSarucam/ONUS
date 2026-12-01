@@ -50,3 +50,28 @@ def test_revoked_during_connect_prevents_handshake(approved_test_targets,monkeyp
         "tasks.tls_collector.socket.socket",return_value=manager):
         assert collect("job","tls-fixture.test")["status"]=="failed"
     context.wrap_socket.assert_not_called()
+
+
+def test_confirmed_https_uses_approved_custom_port(monkeypatch):
+    from tasks.dispatch import ConfirmedMode
+    from scan_target import parse_scan_target
+    target = parse_scan_target('https://192.168.1.20:8443/app')
+    mode = ConfirmedMode('quick', target)
+    raw = MagicMock()
+    raw.getpeername.return_value = ('192.168.1.20', 8443)
+    socket_manager = MagicMock()
+    socket_manager.__enter__.return_value = raw
+    context = MagicMock()
+    tls_manager = MagicMock()
+    context.wrap_socket.return_value = tls_manager
+    tls_result = {'observation': {'tls': {'protocol': 'TLSv1.3', 'not_before': '2026-01-01T00:00:00Z', 'not_after': '2027-01-01T00:00:00Z'}},
+                  'cipher': 'TLS_AES_256_GCM_SHA384', 'certificate_sha256': 'a'*64,
+                  'module_results': [{'findings': []}], 'observed_at': '2026-11-24T00:00:00Z'}
+    with scan_transport_scope(target.host, mode, lambda: True, target=target), patch(
+        'net_guard.resolve_public_ips', return_value=['192.168.1.20']), patch(
+        'tasks.tls_collector.ssl.create_default_context', return_value=context), patch(
+        'tasks.tls_collector.socket.socket', return_value=socket_manager), patch(
+        'tasks.tls_collector.analyze_tls_session', return_value=tls_result):
+        result = collect('job', target.host)
+    assert result['status'] == 'success'
+    raw.connect.assert_called_once_with(('192.168.1.20', 8443))

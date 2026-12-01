@@ -33,6 +33,15 @@ def test_redirect_scope_cannot_expand_target():
     assert not target_allows_url(parse_scan_target('https://example.com/?q=1'), 'https://example.com/?q=2')
 
 
+def test_full_scope_allows_same_origin_sibling_paths_but_not_another_port():
+    from scan_target import parse_scan_target, target_allows_url
+    target = parse_scan_target('http://10.10.99.81:99/rop/login')
+    assert target_allows_url(target, 'http://10.10.99.81:99/admin', mode='full')
+    assert not target_allows_url(target, 'http://10.10.99.81:100/admin', mode='full')
+    assert not target_allows_url(target, 'http://10.10.99.82:99/admin', mode='full')
+    assert not target_allows_url(target, 'http://10.10.99.81:99/admin', mode='quick')
+
+
 @pytest.mark.parametrize('url,canonical', [
     ('https://example.com/A B', 'https://example.com/A%20B'),
     ('https://example.com/café', 'https://example.com/caf%C3%A9'),

@@ -1,9 +1,11 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field
 from pathlib import Path
 from typing import Literal
 
 
 class Settings(BaseSettings):
+    SCANNER_EXECUTION_PROFILE: Literal['bounded', 'original'] = 'bounded'
     SCAN_AUTHORIZATION_POLICY: Literal['managed', 'operator_confirmation'] = 'managed'
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -15,6 +17,9 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6379/0"
     REDIS_URL_FILE: str = ""
     OLLAMA_URL: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "qwen2.5:7b"
+    # Prose coverage only; all scanner findings and deterministic scores remain.
+    AI_MAX_FINDINGS: int = Field(default=50, ge=1, le=50)
     SECRET_KEY: str = "change-me-in-production"
     # Optional report preparer; this attributes the assessment, not the source code.
     REPORT_PREPARED_BY: str = ""

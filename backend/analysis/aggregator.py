@@ -58,6 +58,7 @@ _OWASP_MAP = {
     # needing a separate entry per variant, e.g. 'exposed_admin_panel'
     # matches 'exposed_admin_panel_open'/'_login'/'_denied' alike.
     'exposed_sensitive_file': 'A05:2021 - Security Misconfiguration',
+    'exposed_git_head':       'A05:2021 - Security Misconfiguration',
     'exposed_backup_file':    'A05:2021 - Security Misconfiguration',
     'exposed_admin_panel':    'A01:2021 - Broken Access Control',
     'exposed_path':           'A05:2021 - Security Misconfiguration',
@@ -194,6 +195,9 @@ def aggregate(module_results: List[dict]) -> dict:
                 'coverage': result.get('coverage'),
                 'tool_statuses': result.get('tool_statuses', {}),
                 'tool_images': result.get('tool_images', {}),
+                'execution_profile': result.get('execution_profile'),
+                'upstream_revision': result.get('upstream_revision'),
+                'execution_coverage': result.get('execution_coverage'),
             })
         elif isinstance(result, list):
             # Defensive fallback for a module not yet updated to the new

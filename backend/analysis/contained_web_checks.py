@@ -8,6 +8,7 @@ import ipaddress
 import json
 import re
 from urllib.parse import unquote, urlsplit
+from http_limits import MAX_HTTP_BODY_BYTES
 
 
 _HOST = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$")
@@ -50,7 +51,7 @@ def _response(fetch, path):
     status, headers, body = value["status"], value["headers"], value["body"]
     if type(status) is not int or not 100 <= status <= 599:
         raise ValueError("Invalid response status")
-    if not isinstance(body, bytes) or len(body) > 65536:
+    if not isinstance(body, bytes) or len(body) > MAX_HTTP_BODY_BYTES:
         raise ValueError("Invalid response body")
     if not isinstance(headers, dict) or len(headers) > 64:
         raise ValueError("Invalid response headers")
@@ -85,13 +86,14 @@ def _relative_declaration(value):
     return False
 
 
-def recon(domain: str, fetch, dns_addresses: list[str]) -> dict:
+def recon(domain: str, fetch, dns_addresses: list[str], *, confirmed=False) -> dict:
     """Record supplied approved DNS and at most ten robots declarations; follow none."""
     findings, paths = [], []
     coverage = {"assessed": [], "not_assessed": ["Port scanning", "Subdomain enumeration", "WHOIS"],
                 "declared_disallow_paths": paths}
     try:
-        if (not isinstance(domain, str) or not _HOST.fullmatch(domain) or not callable(fetch)
+        from target_policy import operator_address_allowed
+        if (not isinstance(domain, str) or not (_HOST.fullmatch(domain) or (confirmed and operator_address_allowed(domain))) or not callable(fetch)
                 or not isinstance(dns_addresses, list) or not 1 <= len(dns_addresses) <= 16):
             raise ValueError("Invalid observation inputs")
         addresses = []
@@ -137,11 +139,12 @@ def recon(domain: str, fetch, dns_addresses: list[str]) -> dict:
                        error="Observation timed out" if timeout else "Observation refused or unavailable", **coverage)
 
 
-def owasp(domain: str, fetch, *, profile="lab") -> dict:
+def owasp(domain: str, fetch, *, profile="lab", confirmed=False) -> dict:
     """Five bounded GET indicators; never claim complete OWASP assessment."""
     findings, assessed, unavailable = [], [], []
     coverage = {"assessed": assessed, "not_assessed": list(_OWASP_NOT_ASSESSED)}
-    if (not isinstance(domain, str) or not _HOST.fullmatch(domain) or not callable(fetch)
+    from target_policy import operator_address_allowed
+    if (not isinstance(domain, str) or not (_HOST.fullmatch(domain) or (confirmed and operator_address_allowed(domain))) or not callable(fetch)
             or (profile == "lab" and domain != "juiceshop.test")
             or profile not in ("lab", "approved_public")):
         return _result("owasp", [], "failed", error="Valid authorized target required", **coverage)

@@ -81,6 +81,8 @@ class Scan(Base):
     authorization_digest = Column(String(64), nullable=True)
     # NULL marks legacy jobs whose credential intent cannot be reconstructed.
     credentialed = Column(Boolean, nullable=True)
+    # NULL is a historical bounded job; never infer job scope from worker env.
+    execution_profile = Column(String(16), nullable=True)
     # 'quick' (passive-only profile) | 'full' (all 8 active modules). Default
     # 'full' preserves prior behavior for local/self-hosted callers that don't
     # send a mode.

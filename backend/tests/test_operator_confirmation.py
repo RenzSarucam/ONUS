@@ -61,9 +61,18 @@ def test_capabilities_describe_local_policy(local):
     assert caps['allows_lan_targets'] is True
 
 
-def confirmed_scan(local):
+@pytest.mark.parametrize('accepted', [False, True])
+def test_local_capabilities_reflect_contained_runtime_acceptance(local, monkeypatch, accepted):
+    from tasks import base_task
+    monkeypatch.setattr(base_task, 'module_execution_available', lambda module: accepted)
+    modules = {module['id']: module for module in local.client.get('/api/scan/modules').json()['modules']}
+    for module in ('nuclei', 'enumeration', 'webscan'):
+        assert modules[module]['execution_available'] is accepted
+
+
+def confirmed_scan(local, mode='quick'):
     from models import Scan
-    response = local.client.post('/api/scan', json={'domain': 'http://192.168.1.20:8080/App/', 'authorization_policy': 'operator_confirmation', 'authorized': True, 'mode': 'quick'})
+    response = local.client.post('/api/scan', json={'domain': 'http://192.168.1.20:8080/App/', 'authorization_policy': 'operator_confirmation', 'authorized': True, 'mode': mode})
     assert response.status_code == 202, response.text
     scan = local.db.get(Scan, UUID(response.json()['job_id']))
     scan.status = 'running'
@@ -119,11 +128,20 @@ def test_hostname_confirmation_never_grants_unconfirmed_lan_addresses(monkeypatc
         with pytest.raises(SsrfBlocked): resolve_public_ips(target.host)
 
 
-def test_local_leases_cannot_run_host_only_tools_outside_url_scope(local):
-    from contained_leases import _authorize
-    scan = confirmed_scan(local)
-    with pytest.raises(PermissionError):
-        _authorize(local.db, scan, 'nuclei')
+@pytest.mark.parametrize('module', ['nuclei', 'enumeration', 'webscan'])
+def test_full_confirmation_binds_tool_lease_to_original_url(local, monkeypatch, module):
+    import contained_leases as leases
+    from config import settings
+    scan = confirmed_scan(local, 'full')
+    monkeypatch.setattr(settings, 'REQUIRE_AUTH', False)
+    monkeypatch.setenv('ONUS_CONTAINED_TOOLS', 'nuclei,enumeration,webscan')
+    request_id = leases.enqueue(local.db, scan.id, scan.domain, module)
+    claimed = leases.claim(local.db, scan.id, module, request_id, 'a1' * 32)
+    assert claimed['target_url'] == 'http://192.168.1.20:8080/App/'
+    assert leases.permit(local.db, scan.id, module, request_id, 'a1' * 32, True)['allowed']
+    scan.target_url = 'http://192.168.1.20:8081/App/'
+    local.db.commit()
+    assert not leases.permit(local.db, scan.id, module, request_id, 'a1' * 32, False)['allowed']
 
 
 def test_dispatched_headers_uses_persisted_url_and_cancel_stops_execution(local, monkeypatch):
@@ -144,13 +162,66 @@ def test_dispatched_headers_uses_persisted_url_and_cancel_stops_execution(local,
         response._content, response._content_consumed = b'', True
         return response
     monkeypatch.setattr('net_guard.guarded_get', get)
-    assert dispatch_scan('headers', scan_id, host)['status'] == 'success'
+    first = dispatch_scan('headers', scan_id, host)
+    assert first['status'] == 'success'
+    assert first['http_observation']['domain'] == host
     assert observed == ['http://192.168.1.20:8080/App/']
-    assert dispatch_scan('ssl_tls', scan_id, host)['status'] == 'skipped'
+    tls = dispatch_scan('ssl_tls', scan_id, host)
+    assert tls['status'] == 'skipped' and 'not applicable' in tls['error']
     scan.status = 'cancelled'
     local.db.commit()
     assert dispatch_scan('headers', scan_id, host)['status'] == 'failed'
     assert len(observed) == 1
+
+
+def test_confirmed_full_bounded_collectors_use_original_scheme_and_port(local, monkeypatch):
+    from sqlalchemy.orm import Session
+    from unittest.mock import MagicMock
+    from tasks.dispatch import dispatch_scan
+    from contextlib import nullcontext
+    scan = confirmed_scan(local, mode='full')
+    monkeypatch.setattr('database.SessionLocal', lambda: Session(local.db.bind))
+    monkeypatch.setattr('tasks.bounded_web.transport_deadline', lambda _: nullcontext())
+    urls = []
+    def get(url, **kwargs):
+        urls.append(url)
+        response = MagicMock(status_code=404 if url.endswith('/robots.txt') else 200, headers={})
+        response.iter_content.return_value = [b'{}']
+        return response
+    monkeypatch.setattr('tasks.bounded_web.guarded_get', get)
+    assert dispatch_scan('recon', scan.id, scan.domain)['status'] == 'success'
+    assert dispatch_scan('owasp', scan.id, scan.domain)['status'] in ('success', 'partial')
+    assert urls and all(url.startswith('http://192.168.1.20:8080/') for url in urls)
+
+
+def test_owasp_uses_confirmed_login_path_when_root_redirects_and_body_exceeds_64k(local, monkeypatch):
+    from contextlib import nullcontext
+    from urllib.parse import urlsplit
+    from sqlalchemy.orm import Session
+    from unittest.mock import MagicMock
+    from tasks.dispatch import dispatch_scan
+    from engagements import confirmation_digest
+    scan = confirmed_scan(local, mode='full')
+    scan.target_url = 'http://192.168.1.20:8080/rop/login?Return=%2Fapp'
+    scan.authorization_digest = confirmation_digest(scan)
+    local.db.commit()
+    monkeypatch.setattr('database.SessionLocal', lambda: Session(local.db.bind))
+    monkeypatch.setattr('tasks.bounded_web.transport_deadline', lambda _: nullcontext())
+    urls = []
+    def get(url, **kwargs):
+        urls.append(url)
+        path = urlsplit(url).path
+        response = MagicMock(status_code=302 if path == '/' else 200, headers={})
+        response.iter_content.return_value = [b'x' * 81920]
+        return response
+    monkeypatch.setattr('tasks.bounded_web.guarded_get', get)
+    result = dispatch_scan('owasp', scan.id, scan.domain)
+    assert result['status'] == 'partial', result
+    assert urls[0] == scan.target_url
+    assert all(urlsplit(url).path == '/rop/login' for url in urls[:4])
+    assert all('Return=%2Fapp' in url for url in urls[:4])
+    assert result['request_count'] == 5
+    assert any(finding['type'] == 'missing_csp' for finding in result['findings'])
 
 
 def test_confirmation_is_bound_to_the_original_scan_id(local):
@@ -170,14 +241,15 @@ def test_stale_displayed_policy_is_not_silently_changed(local):
     assert local.client.post('/api/scan', json=body).status_code == 409
 
 
-def test_unsupported_shared_technology_remains_skipped_in_task_wrapper(local, monkeypatch):
+def test_confirmed_headers_derives_technology_without_second_request(local, monkeypatch):
     from sqlalchemy.orm import Session
     from tasks.headers import run_headers
     scan = confirmed_scan(local)
     monkeypatch.setattr('database.SessionLocal', lambda: Session(local.db.bind))
-    monkeypatch.setenv('ONUS_SHARED_TECH','1')
-    monkeypatch.setenv('ONUS_APPROVED_HTTP','1')
     monkeypatch.setattr('tasks.headers.update_module_status', lambda *a, **kw: None)
-    monkeypatch.setattr('tasks.dispatch.dispatch_scan', lambda *a: {'module':'headers','status':'success','findings':[]})
+    monkeypatch.setattr('tasks.dispatch.dispatch_scan', lambda *a: {'module':'headers','status':'success','findings':[],
+        'http_observation': {'scan_id': scan.id, 'domain': scan.domain,
+            'observed_at': '2026-11-24T00:00:00Z', 'headers': {'Server': 'Caddy'}}})
     result = run_headers.run(scan.id, scan.domain)
-    assert result['shared_technology']['status'] == 'skipped'
+    assert result['shared_technology']['status'] == 'success'
+    assert result['shared_technology']['request_count'] == 0

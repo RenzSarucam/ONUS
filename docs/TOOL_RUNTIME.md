@@ -1,9 +1,45 @@
-# Contained tool runtime — source candidate
+# Contained tool runtime
 
-This integration is not activated or accepted. Docker runtime verification resumed
+## Local status, 25 November 2026
+
+The bounded operator-confirmed Full profile is now active in the owner's local
+installation. All eight module capabilities are available; actual HTTPS
+browser-to-PDF acceptance and data-preserving cutover are recorded in
+[Full runtime continuation](FULL_RUNTIME_2026-11-25.md). Web Scan and OWASP
+retain partial coverage. That record also discloses an earlier unproven Nikto
+refusal; comprehensive/production acceptance remains outstanding.
+
+The current local parsers support dynamic login bodies for matching header/path
+observations, while retaining strict FFUF fingerprints and refusing conflicting
+security evidence. New report summaries distinguish execution failures from
+limited coverage and HTTP-only TLS non-applicability. See the dynamic-response
+repair in the current runtime record for exact-image verification.
+
+## Candidate evidence, 24 November 2026 (historical)
+
+The source now binds operator-confirmed Full VAPT tool leases to the original
+signed URL and gives the per-job proxy its exact scheme, host and port. The
+three contained collectors remain limited to their documented fixed checks.
+This integration was not activated or accepted at that point. Docker runtime verification resumed
 on 20 November after the engine became available. See `DOCKER_VERIFICATION_2026-11-20.md`
 for actual image, native and contained fixture results. No production or external
 target was scanned. Runtime smoke evidence alone does not authorize activation.
+
+On 24 November, current-source images at commit `6aa29cf` passed the disposable
+fixture harness: Nuclei (1 request), FFUF (7), Nikto (6), Katana (2), and ZAP
+(4) all executed successfully. A separate Nuclei request reached the
+operator-confirmed `http://juiceshop.test:8088/App/` origin through the proxy,
+with one corroborated response and finding. The kernel probe and label-checked
+cleanup passed. API, scanner and ZAP image IDs were
+`sha256:1296a4839f3d028844dc840f197784ac04578f96d4fc57696f8b94a5e92dbdc8`,
+`sha256:f3f6e268db44b431937c5f26f509df4e34577818080104ab7dc7bdc965f8e957`,
+and `sha256:516bd2a160e1e6a71194d6ca6dc587ec46d179c5e6eac3c099f17c6a28db0a4f`.
+The latest local synthetic evidence is in
+`D:/ONUS-publication/.tmp/runtime-evidence-port-6aa29cf/summary.json`
+(SHA256 `f57eecc92f1aa10b0834693ad37395ddd6c54fe06b7a11009fc9ac18cc36377f`).
+Its permission API is synthetic; signed database leases, real cancellation
+races, and browser-to-report operation still need disposable acceptance. The
+live worker has neither contained-tool flags nor a runtime manifest.
 
 ## Implemented boundary
 
@@ -11,7 +47,8 @@ Celery enqueues an original-owner/approval/claim-bound database lease, then poll
 for its result. A separate trusted host script uses local Docker CLI access to
 claim it. Neither worker nor scanner receives a Docker socket. An accepted runtime
 record binds the exact tool image(s) and acceptance-evidence digest to that lease;
-changing/removing the manifest or revoking target/operator approval stops permits
+changing/removing the manifest or revoking target/operator approval or changing
+the original confirmed URL stops permits
 and result release. One worker timeout abandons its request so it cannot start late.
 
 Each tool container runs with `network=none`, UID 1000, read-only root, no Linux
@@ -21,11 +58,13 @@ network namespace forwards HTTP bytes to a trusted per-job Unix proxy. The tool
 has no route to a target, host, metadata service, API, PostgreSQL or Redis.
 
 Only the trusted proxy joins the selected project's dashboard and lab/outbound
-networks. It sends fixed GET paths to the exact original host through the guarded
+networks. It sends fixed GET paths to the exact original confirmed origin, including
+an explicit non-default port, through the guarded
 pinned-address/TLS transport. Client Host, credentials and arbitrary destinations
 are never forwarded. Redirects, query strings and unapproved paths are refused.
 Request parsing and response reads are deadline bounded; bodies are capped at
-64 KiB. API capability checks spend one request atomically and recheck current
+256 KiB. The collector homepage maps to the exact confirmed page and query;
+fixed non-homepage paths remain origin-relative. API capability checks spend one request atomically and recheck current
 scope during transport. No captured cookie/credential headers or bodies are
 written into trusted observation files; only permitted metadata/digests remain.
 
@@ -44,6 +83,17 @@ operational container removal, service restart or database cleanup is used.
 
 - Nuclei: one repository-owned CSP-absence template, corroborated by a complete
   successful proxy observation. This is not a general CVE template catalogue.
+  The 26 November source candidate adds a fixed `/.git/HEAD` check. It requires
+  a complete HTTP 200 response of at most 1024 bytes independently recognized
+  by the trusted proxy, and retains only a boolean and fingerprint. Supported
+  HEAD forms are simple ASCII branch references (letters, digits, `_`, `-`,
+  `/`) and lowercase 40/64-character detached object IDs. Other valid Git ref
+  forms are outside this bounded grammar. Conflicting repeated bodies are
+  refused. No Git objects, credentials or repository reconstruction are tested.
+  The four-request/60-second lease is unchanged. Separate candidate images
+  passed authenticated synthetic HTTPS/browser-to-PDF acceptance on 26 November;
+  see [current status](CURRENT_STATUS.md). They are **not activated in the
+  owner's installation**; its earlier accepted images remain CSP-only.
 - FFUF: six fixed candidate paths, compared with a separately recorded baseline.
   Distinct responses are informational observations, not proof of a vulnerability.
 - Web Scan: fixed ZAP baseline, Nikto and Katana commands. Current parsers support

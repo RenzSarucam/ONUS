@@ -25,6 +25,8 @@ def _fake_scan(status, started_at, created_at=None):
     scan.started_at = started_at
     scan.created_at = created_at or started_at
     scan.module_statuses = {}
+    scan.execution_profile = None
+    scan.scan_type = 'full'
     return scan
 
 
@@ -35,6 +37,46 @@ def _db_with(scan):
 
 
 class TestStuckScanReaper:
+
+    def test_original_execution_survives_bounded_deadline_after_config_switch(self, monkeypatch):
+        from config import settings
+        monkeypatch.setattr(settings, 'SCANNER_EXECUTION_PROFILE', 'bounded')
+        scan = _fake_scan(ScanStatus.running, datetime.utcnow() - STUCK_SCAN_DEADLINE - timedelta(seconds=1))
+        scan.execution_profile = 'original'
+        db = _db_with(scan)
+        get_scan_status(scan.id, MagicMock(), db)
+        assert scan.status == ScanStatus.running
+        db.commit.assert_not_called()
+
+    def test_original_deadline_includes_serial_tool_batches(self, monkeypatch):
+        from config import settings
+        monkeypatch.setattr(settings, 'MAX_CONCURRENT_SCANS', 1)
+        from routers.scan import stuck_scan_deadline
+        from tasks.base_task import SCAN_MODULE_IDS, module_task_limits
+        from tasks.scan_orchestrator import _AGGREGATE_HARD_LIMIT
+        scan = _fake_scan(ScanStatus.running, datetime.utcnow())
+        scan.execution_profile = 'original'
+        expected = sum(module_task_limits(module, 0, 0, execution_profile='original')['time_limit'] for module in SCAN_MODULE_IDS)
+        assert stuck_scan_deadline(scan) >= timedelta(seconds=expected + _AGGREGATE_HARD_LIMIT + 120)
+
+    def test_original_deadline_allows_other_admitted_jobs_on_one_worker(self, monkeypatch):
+        from config import settings
+        from routers.scan import stuck_scan_deadline
+        scan = _fake_scan(ScanStatus.running, datetime.utcnow())
+        scan.execution_profile = 'original'
+        monkeypatch.setattr(settings, 'MAX_CONCURRENT_SCANS', 1)
+        single = stuck_scan_deadline(scan)
+        monkeypatch.setattr(settings, 'MAX_CONCURRENT_SCANS', 2)
+        assert stuck_scan_deadline(scan) == 2 * single
+
+    def test_original_scan_is_eventually_reaped_at_its_own_deadline(self):
+        from routers.scan import stuck_scan_deadline
+        scan = _fake_scan(ScanStatus.running, datetime.utcnow())
+        scan.execution_profile = 'original'
+        scan.started_at = datetime.utcnow() - stuck_scan_deadline(scan) - timedelta(seconds=1)
+        db = _db_with(scan)
+        get_scan_status(scan.id, MagicMock(), db)
+        assert scan.status == ScanStatus.failed
 
     def test_stuck_scan_marked_failed(self):
         scan = _fake_scan(ScanStatus.running, datetime.utcnow() - STUCK_SCAN_DEADLINE - timedelta(seconds=1))

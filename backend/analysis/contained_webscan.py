@@ -11,7 +11,7 @@ from analysis.contained_tool_parsers import (
 
 def parse_web_output(tool, raw, domain, origin, observations):
     origin = _context(domain, origin)
-    indexed = _observations(observations)
+    indexed = _observations(observations, allow_body_variation=True)
     text = _text(raw)
     paths, missing_csp = set(), set()
     if tool == "zap":
@@ -91,8 +91,13 @@ def parse_web_output(tool, raw, domain, origin, observations):
         observation = indexed[path]
         if observation["truncated"]:
             continue
+        if observation.get('body_varies'):
+            low, high = observation['length_range']
+            length = f'{low}-{high} bytes (content varies)'
+        else:
+            length = str(observation['length'])
         finding = _finding(tool, domain, "endpoint_response", "Observed crawler response",
-            f"Approved path {path}; HTTP {observation['status']}; response length {observation['length']}", "Informational")
+            f"Approved path {path}; HTTP {observation['status']}; response length {length}", "Informational")
         finding.update(module="webscan", found_by=["webscan", tool], details={"path": path})
         findings.append(finding)
     return findings

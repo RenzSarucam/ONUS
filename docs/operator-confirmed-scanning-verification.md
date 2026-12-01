@@ -1,5 +1,9 @@
 # Operator-confirmed scanning verification
 
+**25 November continuation:** the bounded Full runtime is now activated locally,
+with all eight capabilities available. See [the current verification and limits](FULL_RUNTIME_2026-11-25.md).
+The 24 November snapshot below preserves the earlier authorization-only cutover.
+
 Verified on 2026-11-24 (Australia/Perth) against the owner's existing local ONUS project `onus-acceptance-current-1ae7e67`.
 
 ## Result

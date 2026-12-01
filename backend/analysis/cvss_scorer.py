@@ -147,6 +147,8 @@ _DIRECTORY_LISTING_RE = re.compile(r'directory index|autoindex|index of /', re.I
 Rule = Union[str, Callable[[dict], str]]
 
 _RULES: Dict[str, Rule] = {
+    # HEAD metadata disclosure alone establishes no write or availability impact.
+    'exposed_git_head':              'AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N',
     # --- Enumeration (tasks/enumeration.py) ---
     'exposed_sensitive_file':        'AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H',
     'exposed_sensitive_file_denied': 'AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N',

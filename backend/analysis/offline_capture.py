@@ -37,13 +37,43 @@ def _time(value):
     return instant
 
 
-def analyze(raw, host, registry, *, mode="quick"):
+def analyze_product_headers(headers, host):
+    """Interpret bounded response headers without deciding scan authorization."""
+    if not isinstance(headers, dict) or len(headers) > 64:
+        raise ValueError("Expected at most 64 header fields")
+    seen, findings = set(), []
+    for name, value in headers.items():
+        key = name.lower()
+        if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name) or key in seen:
+            raise ValueError("Invalid or ambiguous header name")
+        if not isinstance(value, str) or len(value) > 1024 or re.search(r"[\x00-\x08\x0a-\x1f\x7f]", value):
+            raise ValueError("Invalid or ambiguous header")
+        seen.add(key)
+        if key not in _PRODUCTS:
+            continue
+        product = re.match(r"^([a-z0-9.]+)(?:/|\s|$)", value.strip(), re.I)
+        label = _PRODUCTS[key].get(product[1].lower()) if product else None
+        if label:
+            findings.append({"module": "tech_fingerprint", "tool": "offline_capture",
+                             "type": "advertised_" + key.replace("-", "_"),
+                             "title": f"{label} advertised by response header",
+                             "evidence": f"Supplied capture: {key}: {label}", "target": host,
+                             "severity": "Informational", "found_by": ["tech_fingerprint"],
+                             "confidence": "unverified"})
+    return findings
+
+
+def analyze(raw, host, registry, *, mode="quick", confirmed=False):
     if not isinstance(raw, bytes) or len(raw) > MAX_BYTES:
         raise ValueError("Capture exceeds the input limit")
-    if not _HOST.fullmatch(host) or host.endswith((".localhost", ".internal", ".local", ".home.arpa")):
-        raise PermissionError("Expected an approved DNS hostname")
-    if not can_start_scan(host, mode, registry=registry):
-        raise PermissionError("No current approval for the requested mode")
+    if confirmed:
+        from target_policy import validate_operator_host
+        validate_operator_host(host)
+    else:
+        if not _HOST.fullmatch(host) or host.endswith((".localhost", ".internal", ".local", ".home.arpa")):
+            raise PermissionError("Expected an approved DNS hostname")
+        if not can_start_scan(host, mode, registry=registry):
+            raise PermissionError("No current approval for the requested mode")
     capture = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
     if not isinstance(capture, dict) or capture.get("host") != host:
         raise PermissionError("Capture host does not match approval")
@@ -80,37 +110,20 @@ def analyze(raw, host, registry, *, mode="quick"):
         results.append({"module": "ssl_tls", "status": "success", "findings": findings})
 
     if "headers" in capture:
-        headers = capture["headers"]
-        if not isinstance(headers, dict) or len(headers) > 64:
-            raise ValueError("Expected at most 64 header fields")
-        seen, findings = set(), []
-        for name, value in headers.items():
-            key = name.lower()
-            if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name) or key in seen:
-                raise ValueError("Invalid or ambiguous header name")
-            if not isinstance(value, str) or len(value) > 1024 or re.search(r"[\x00-\x08\x0a-\x1f\x7f]", value):
-                raise ValueError("Invalid or ambiguous header")
-            seen.add(key)
-            if key not in _PRODUCTS:
-                continue
-            product = re.match(r"^([a-z0-9.]+)(?:/|\s|$)", value.strip(), re.I)
-            label = _PRODUCTS[key].get(product[1].lower()) if product else None
-            if label:
-                findings.append(finding("tech_fingerprint", "advertised_" + key.replace("-", "_"),
-                                        f"{label} advertised by response header", f"{key}: {label}", "Informational"))
+        findings = analyze_product_headers(capture["headers"], host)
         results.append({"module": "tech_fingerprint", "status": "success", "findings": findings})
 
-    if not can_start_scan(host, mode, registry=registry):
+    if not confirmed and not can_start_scan(host, mode, registry=registry):
         raise PermissionError("Target approval changed during analysis")
     return {"source": "operator_supplied_capture", "host": host, "observed_at": observed.isoformat(),
             "sha256": hashlib.sha256(raw).hexdigest(), "module_results": results}
 
 
-def analyze_tls_session(session, host, registry, *, mode="quick"):
+def analyze_tls_session(session, host, registry, *, mode="quick", confirmed=False):
     """Read an already negotiated, verifying client TLS session; initiate no I/O."""
     if not isinstance(session, (ssl.SSLObject, ssl.SSLSocket)) or session.server_side or session.server_hostname != host:
         raise PermissionError("Expected a client TLS session for the exact approved host")
-    if not can_start_scan(host, mode, registry=registry):
+    if not confirmed and not can_start_scan(host, mode, registry=registry):
         raise PermissionError("No current approval for the requested mode")
     if session.context.verify_mode != ssl.CERT_REQUIRED or not session.context.check_hostname:
         raise PermissionError("Certificate and hostname verification are required")
@@ -120,8 +133,14 @@ def analyze_tls_session(session, host, registry, *, mode="quick"):
     if not peer or not der or not cipher:
         raise ValueError("Missing negotiated peer evidence")
 
-    if not any(kind == "DNS" for kind, _ in peer.get("subjectAltName", ())):
-        raise PermissionError("Peer certificate requires a DNS subject alternative name")
+    import ipaddress
+    try:
+        ipaddress.ip_address(host)
+        san_kind = 'IP Address'
+    except ValueError:
+        san_kind = 'DNS'
+    if not any(kind == san_kind for kind, _ in peer.get("subjectAltName", ())):
+        raise PermissionError("Peer certificate requires a matching subject alternative name")
     try:
         match_hostname(peer, host, hostname_checks_common_name=False)
     except CertificateError as exc:
@@ -134,7 +153,7 @@ def analyze_tls_session(session, host, registry, *, mode="quick"):
                "tls": {"protocol": session.version(), "not_before": timestamp("notBefore"),
                        "not_after": timestamp("notAfter")}}
     raw = json.dumps(capture, sort_keys=True, separators=(",", ":")).encode()
-    result = analyze(raw, host, registry, mode=mode)
+    result = analyze(raw, host, registry, mode=mode, confirmed=confirmed)
     result.update(source="verified_tls_socket" if isinstance(session, ssl.SSLSocket) else "client_memory_tls_session", observation=capture, cipher=cipher[0],
                   certificate_sha256=hashlib.sha256(der).hexdigest())
     return result

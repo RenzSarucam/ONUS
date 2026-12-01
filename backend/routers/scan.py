@@ -18,22 +18,29 @@ from config import settings
 router = APIRouter(prefix="/api", tags=["scan"])
 logger = logging.getLogger(__name__)
 
-# A hard Celery time_limit SIGKILLs a module mid-task with no chance to report
-# back, so the chord waiting on it never fires and the scan hangs at
-# 'running' forever. Nothing can catch that from inside the task, so this is
-# an outside check: if a scan is older than every module could plausibly take
-# even in the worst case, the next status poll gives up on it instead of
-# leaving it stuck. Deadline = slowest single module's hard time_limit
-# (recon) + aggregate_and_analyse's hard time_limit + buffer, since modules
-# run in parallel via group(), not sequentially. Imports the real constants
-# (not a second hardcoded copy of recon.py/scan_orchestrator.py's numbers) so
-# it can never drift out of sync when either module's own limit changes -
-# real bug found live: this used to hardcode scaled_timeout(1080), which
-# went stale the moment recon.py's own hard limit was raised past 1080.
-from tasks.recon import _RECON_HARD_LIMIT
+# Preserve the historical bounded deadline. Original jobs use their durable
+# profile and real task ceilings below, independent of API deployment flags.
 from tasks.scan_orchestrator import _AGGREGATE_HARD_LIMIT
 from tasks.contained_tool import TOOL_HARD_LIMIT
-STUCK_SCAN_DEADLINE = timedelta(seconds=max(_RECON_HARD_LIMIT, TOOL_HARD_LIMIT) + _AGGREGATE_HARD_LIMIT + 120)
+STUCK_SCAN_DEADLINE = timedelta(seconds=max(40, TOOL_HARD_LIMIT) + _AGGREGATE_HARD_LIMIT + 120)
+
+
+def stuck_scan_deadline(scan: Scan) -> timedelta:
+    """Allow every selected original task even on a one-slot local worker.
+
+    A Celery group does not imply eight available worker slots. A conservative
+    serial sum avoids reaping legitimate later batches when worker concurrency
+    is lower than the selected module count. Other admitted scans may share that
+    worker, so include the configured finite active-job cap. Genuine task
+    deadlines still apply independently; this sweep handles missing callbacks.
+    """
+    if getattr(scan, 'execution_profile', None) != 'original':
+        return STUCK_SCAN_DEADLINE
+    from tasks.base_task import module_ids_for_mode, module_task_limits
+    seconds = sum(module_task_limits(module, 0, 0, execution_profile='original')['time_limit']
+                  for module in module_ids_for_mode(scan.scan_type))
+    active_jobs = max(1, settings.MAX_CONCURRENT_SCANS)
+    return timedelta(seconds=(seconds + _AGGREGATE_HARD_LIMIT + 120) * active_jobs)
 
 
 def _is_waiting(scan: Scan) -> bool:
@@ -108,7 +115,7 @@ def _reap_stuck_scans(db: Session) -> int:
     waiting on a human decision, not a timed-out task, so it has no
     deadline here (unchanged from before).
     """
-    cutoff = datetime.utcnow() - STUCK_SCAN_DEADLINE
+    now = datetime.utcnow()
     stuck = db.query(Scan).filter(
         Scan.status.in_([ScanStatus.queued, ScanStatus.running, ScanStatus.analysing]),
     ).all()
@@ -117,7 +124,7 @@ def _reap_stuck_scans(db: Session) -> int:
         if _is_waiting(scan):
             continue  # parked for capacity, not hung - never reap
         reference_time = scan.started_at or scan.created_at
-        if reference_time and reference_time < cutoff:
+        if reference_time and reference_time < now - stuck_scan_deadline(scan):
             scan.status = ScanStatus.failed
             reaped += 1
     if reaped:
@@ -198,6 +205,15 @@ def create_scan(request: ScanRequest, http_request: Request, db: Session = Depen
 
     current_user = _require_user(http_request, db)
     local_confirmation = settings.SCAN_AUTHORIZATION_POLICY == 'operator_confirmation'
+    execution_profile = settings.SCANNER_EXECUTION_PROFILE
+    if (request.execution_profile != execution_profile and
+            not (request.execution_profile is None and execution_profile == 'bounded')):
+        raise HTTPException(status_code=409, detail={
+            'code': 'AUTHORIZATION_PROFILE_CHANGED',
+            'message': 'Execution requirements changed. Reload and confirm the current profile.',
+        })
+    if execution_profile == 'original' and not local_confirmation:
+        raise HTTPException(status_code=409, detail='Original execution requires operator confirmation policy')
     if ((local_confirmation and request.authorization_policy != 'operator_confirmation')
             or (request.authorization_policy is not None and request.authorization_policy != settings.SCAN_AUTHORIZATION_POLICY)):
         raise HTTPException(status_code=409, detail={
@@ -212,8 +228,22 @@ def create_scan(request: ScanRequest, http_request: Request, db: Session = Depen
             detail="Target or scan mode is not approved in the local target registry.",
         )
 
-    if request.auth is not None:
+    if request.auth is not None and execution_profile != 'original':
         raise HTTPException(status_code=403, detail="Credentialed execution unavailable")
+    if request.auth is not None:
+        from urllib.parse import urlsplit
+        from scan_target import parse_scan_target
+        target = parse_scan_target(request.target_url)
+        try:
+            login = urlsplit(request.auth.login_url)
+            login_port = login.port or (443 if login.scheme == 'https' else 80)
+        except ValueError:
+            raise HTTPException(status_code=422, detail='Login must use the confirmed target origin') from None
+        target_origin = urlsplit(target.url)
+        if (login.scheme not in ('http', 'https') or login.username or login.password or
+                login.fragment or (login.scheme, login.hostname, login_port) !=
+                (target_origin.scheme, target_origin.hostname, target_origin.port or (443 if target_origin.scheme == 'https' else 80))):
+            raise HTTPException(status_code=422, detail='Login must use the confirmed target origin')
 
     import ipaddress
     try:
@@ -309,6 +339,7 @@ def create_scan(request: ScanRequest, http_request: Request, db: Session = Depen
             Scan.approval_id == request.approval_id,
             Scan.domain_verification_id == original_claim_id,
             Scan.credentialed.is_(False),
+            Scan.execution_profile == execution_profile,
             Scan.status.in_([ScanStatus.queued, ScanStatus.running, ScanStatus.analysing]),
             Scan.created_at >= ten_minutes_ago,
         )
@@ -361,6 +392,7 @@ def create_scan(request: ScanRequest, http_request: Request, db: Session = Depen
         domain=request.domain,
         authorized=request.authorized,
         credentialed=request.auth is not None,
+        execution_profile=execution_profile,
         notes=request.notes,
         status=ScanStatus.queued,
         scan_type=mode,
@@ -389,6 +421,13 @@ def create_scan(request: ScanRequest, http_request: Request, db: Session = Depen
     # (waiting). Queue off => NULL and never read (unchanged self-hosted path).
     if settings.HOSTED_QUEUE_ENABLED and not should_queue:
         scan.dispatched_at = datetime.utcnow()
+    # Stage the secret before the queued row becomes visible to a scheduler.
+    if request.auth is not None:
+        from tasks.auth_store import store_scan_auth
+        try:
+            store_scan_auth(str(scan.id), request.auth.model_dump())
+        except Exception:
+            raise HTTPException(status_code=503, detail='Credential storage unavailable') from None
     db.add(scan)
     db.commit()
     db.refresh(scan)
@@ -425,15 +464,25 @@ def get_scan_modules():
     Status page's module list both fetch this instead of hardcoding their
     own copy, so they can never drift from what actually runs.
     """
-    from tasks.base_task import module_execution_available
+    from tasks.base_task import module_execution_available, ORIGINAL_DESCRIPTIONS
     local_confirmation = settings.SCAN_AUTHORIZATION_POLICY == 'operator_confirmation'
+    original = settings.SCANNER_EXECUTION_PROFILE == 'original'
+    if original:
+        from tasks.restored_runtime import available
+    def available_for_module(module):
+        return available(module) if original else (module_execution_available(module) or
+            (local_confirmation and module in ('headers', 'tech_fingerprint', 'recon', 'owasp', 'ssl_tls')))
     return ScanModulesResponse(
+        execution_profile=settings.SCANNER_EXECUTION_PROFILE,
+        requires_original_runtime=original,
+        credentialed_scans_available=original and local_confirmation and available_for_module('webscan') and available_for_module('owasp'),
         authorization_policy=settings.SCAN_AUTHORIZATION_POLICY,
         requires_developer_approval=not local_confirmation and settings.REQUIRE_AUTH,
         requires_domain_verification=not local_confirmation and (settings.REQUIRE_AUTH or settings.REQUIRE_DOMAIN_VERIFICATION),
         allows_lan_targets=local_confirmation,
         modules=[
-        {**module, "execution_available": module_execution_available(module["id"]) and (not local_confirmation or module['id'] == 'headers')}
+        {**module, 'description': ORIGINAL_DESCRIPTIONS[module['id']] if original else module['description'],
+         'execution_available': available_for_module(module['id'])}
         for module in SCAN_MODULES
     ])
 
@@ -575,7 +624,7 @@ def get_scan_status(scan_id: UUID, http_request: Request, db: Session = Depends(
 
     if scan.status in (ScanStatus.queued, ScanStatus.running, ScanStatus.analysing) and not _is_waiting(scan):
         reference_time = scan.started_at or scan.created_at
-        if reference_time and datetime.utcnow() - reference_time > STUCK_SCAN_DEADLINE:
+        if reference_time and datetime.utcnow() - reference_time > stuck_scan_deadline(scan):
             logger.error(
                 "Scan %s stuck in %s past deadline (reference=%s) - marking failed, "
                 "likely a hard-timeout SIGKILL on one of the scanning modules",
@@ -597,12 +646,18 @@ def get_scan_status(scan_id: UUID, http_request: Request, db: Session = Depends(
         from tasks.queue_scheduler import queue_position
         q_pos = queue_position(db, scan)
 
+    from tasks.base_task import ORIGINAL_DESCRIPTIONS
+    profile = getattr(scan, 'execution_profile', None) or 'bounded'
+    descriptions = ORIGINAL_DESCRIPTIONS if profile == 'original' else {module['id']: module['description'] for module in SCAN_MODULES}
     return ScanStatusResponse(
+        execution_profile=profile,
+        module_descriptions={module: descriptions[module] for module in (scan.module_statuses or {}) if module in descriptions},
         job_id=scan.id,
         domain=scan.domain,
         status=scan.status.value,
         progress=_compute_progress(scan),
         started_at=scan.started_at,
+        completed_at=scan.completed_at,
         modules=scan.module_statuses or {},
         module_errors=module_errors,
         can_retry=can_retry,
@@ -615,7 +670,7 @@ def get_scan_status(scan_id: UUID, http_request: Request, db: Session = Depends(
 def submit_scan_decision(scan_id: UUID, request: ScanDecisionRequest,
                          http_request: Request, db: Session = Depends(get_db)):
     scan = get_owned_scan_or_404(scan_id, http_request, db, lock=True)
-    cancel_active = request.action == "cancel" and scan.status in (ScanStatus.queued, ScanStatus.running)
+    cancel_active = request.action == "cancel" and scan.status in (ScanStatus.queued, ScanStatus.running, ScanStatus.analysing)
     if scan.status != ScanStatus.awaiting_user_decision and not cancel_active:
         raise HTTPException(status_code=409, detail="Scan is not awaiting a decision")
 

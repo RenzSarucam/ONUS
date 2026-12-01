@@ -6,6 +6,7 @@ CVE claims are never evidence. The caller supplies the approved domain, exact
 HTTP proxy origin and trusted proxy observations for this job.
 """
 import json
+import ipaddress
 import re
 from urllib.parse import urlsplit
 
@@ -38,8 +39,15 @@ def _path(value):
 
 
 def _context(domain, proxy_origin):
-    if type(domain) is not str or not _DOMAIN.fullmatch(domain):
+    if type(domain) is not str:
         _reject()
+    if not _DOMAIN.fullmatch(domain):
+        try:
+            address = ipaddress.ip_address(domain)
+        except ValueError:
+            _reject()
+        if address.version != 6 or str(address) != domain:
+            _reject()
     if type(proxy_origin) is not str or len(proxy_origin) > 512:
         _reject()
     try:
@@ -68,7 +76,7 @@ def _integer(value, minimum, maximum):
         _reject()
 
 
-def _observations(values):
+def _observations(values, *, allow_body_variation=False):
     if type(values) is not list or len(values) > MAX_OBSERVATIONS:
         _reject()
     indexed = {}
@@ -91,13 +99,27 @@ def _observations(values):
                 _reject()
         if "truncated" in item and type(item["truncated"]) is not bool:
             _reject()
+        if "git_head" in item and type(item["git_head"]) is not bool:
+            _reject()
+        if item.get("git_head", False) and path != "/.git/HEAD":
+            _reject()
         normalized = {"path": path, "status": item["status"], "length": item["length"],
                       "sha256": digest.lower(), "headers": dict(headers),
-                      "truncated": item.get("truncated", False)}
-        # Identical repeated requests are harmless. Conflicting observations do
-        # not establish which response a tool actually saw.
-        if path in indexed and indexed[path] != normalized:
-            _reject()
+                      "truncated": item.get("truncated", False),
+                      "git_head": item.get("git_head", False)}
+        previous = indexed.get(path)
+        if previous is not None and previous != normalized:
+            # Header/path-only checks permit dynamic bodies only when status,
+            # security headers and completeness agree. Keep no chosen digest.
+            metadata = ('path', 'status', 'headers', 'truncated', 'git_head')
+            if (not allow_body_variation or path == "/.git/HEAD" or
+                    any(previous[key] != normalized[key] for key in metadata)):
+                _reject()
+            low, high = previous['length_range'] if previous.get('body_varies') else (
+                previous['length'], previous['length'])
+            normalized = {key: normalized[key] for key in metadata} | {
+                'body_varies': True,
+                'length_range': [min(low, item['length']), max(high, item['length'])]}
         indexed[path] = normalized
     return indexed
 
@@ -142,32 +164,49 @@ def _finding(tool, domain, type_, title, evidence, severity):
 
 def parse_nuclei(raw: bytes, domain: str, proxy_origin: str,
                  observations: list[dict]) -> list[dict]:
-    """Accept only the reviewed CSP template, corroborated by complete 2xx HTTP.
+    """Accept reviewed CSP and Git HEAD checks with independent proxy evidence.
 
     Empty JSONL means no matches. A present CSP header, including an empty
-    header value, does not qualify as absent. Findings use fixed ONUS evidence.
+    header value, does not qualify as absent. Git metadata requires a trusted
+    complete bounded content predicate. Findings use fixed ONUS evidence.
     """
     origin = _context(domain, proxy_origin)
-    indexed = _observations(observations)
+    indexed = _observations(observations, allow_body_variation=True)
     lines = [line for line in _text(raw).splitlines() if line.strip()]
     if len(lines) > MAX_RECORDS:
         _reject()
     found = False
+    git_found = False
     for line in lines:
         record = _json(line)
-        if record.get("template-id") != "onus-header-csp":
+        template = record.get("template-id")
+        if template not in ("onus-header-csp", "onus-git-head"):
             _reject()
         path = _url_path(record.get("matched-at"), origin)
         observation = indexed.get(path)
         if observation is None:
             _reject()
+        if template == "onus-git-head":
+            if path != "/.git/HEAD":
+                _reject()
+            if (observation["status"] == 200 and not observation["truncated"]
+                    and 0 < observation["length"] <= 1024 and observation["git_head"]):
+                git_found = True
+            continue
+        if path != "/":
+            _reject()
         if (200 <= observation["status"] < 300 and not observation["truncated"]
                 and "content-security-policy" not in observation["headers"]):
             found = True
-    if not found:
-        return []
-    return [_finding("nuclei", domain, "missing_csp", "Missing Content-Security-Policy header",
-                     "No CSP set - XSS mitigation policy absent", "Medium")]
+    findings = []
+    if found:
+        findings.append(_finding("nuclei", domain, "missing_csp", "Missing Content-Security-Policy header",
+                                 "No CSP set - XSS mitigation policy absent", "Medium"))
+    if git_found:
+        findings.append(_finding("nuclei", domain, "exposed_git_head", "Exposed Git HEAD metadata",
+            "Path: /.git/HEAD; status: 200; complete Git HEAD format observed; "
+            "repository access and credential exposure not established", "Medium"))
+    return findings
 
 
 def _fingerprint(observation):

@@ -49,6 +49,13 @@ zap-sessions/
 secrets/
 patches/
 scratchpad/
+.tmp/
+.qa-*/
+.pytest_cache/
+.superpowers/
+.agents/
+.codex/
+.aws/
 **/*.dump
 **/.pgpass
 **/*.pgpass

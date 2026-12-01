@@ -7,9 +7,12 @@ from net_guard import guarded_get, require_transport_scope, resolve_public_ips
 from analysis.contained_web_checks import recon, owasp
 from tasks.base_task import build_module_result
 from tasks.transport_deadline import transport_deadline
+from http_limits import MAX_HTTP_BODY_BYTES
 
 
 def enabled(domain, mode):
+    if getattr(mode, 'target', None) is not None:
+        return mode == 'full' and mode.target.host == domain
     return (mode == "full" and ((domain != "juiceshop.test" and
             os.environ.get("ONUS_APPROVED_HTTP") == "1") or
             (domain == "juiceshop.test"
@@ -36,8 +39,14 @@ def collect(module, scan_id, domain, auth=None):
         require_transport_scope(domain)
         used += 1
         last = time.monotonic()
-        scheme = "http" if domain == "juiceshop.test" else "https"
-        response = guarded_get(scheme + "://" + domain + path, follow=False, stream=True,
+        mode = require_transport_scope(domain)
+        target = getattr(mode, 'target', None)
+        if target is not None:
+            from scan_target import confirmed_probe_url
+            url = confirmed_probe_url(target, path)
+        else:
+            url = ('http' if domain == 'juiceshop.test' else 'https') + '://' + domain + path
+        response = guarded_get(url, follow=False, stream=True,
                                timeout=(min(3, remaining), min(5, remaining)),
                                headers={"Accept-Encoding": "identity"})
         try:
@@ -48,7 +57,7 @@ def collect(module, scan_id, domain, auth=None):
             content = bytearray()
             for chunk in response.iter_content(8192):
                 require_transport_scope(domain)
-                if len(content) + len(chunk) > 65536:
+                if len(content) + len(chunk) > MAX_HTTP_BODY_BYTES:
                     raise ValueError("Response exceeds evidence limit")
                 if time.monotonic() - started > 25:
                     raise TimeoutError("Module time budget exceeded")
@@ -67,9 +76,10 @@ def collect(module, scan_id, domain, auth=None):
             require_transport_scope(domain)
             if module == "recon":
                 addresses = resolve_public_ips(domain)
-                result = recon(domain, fetch, addresses)
+                result = recon(domain, fetch, addresses, confirmed=getattr(mode, 'target', None) is not None)
             else:
-                result = owasp(domain, fetch, profile="lab" if domain == "juiceshop.test" else "approved_public")
+                result = owasp(domain, fetch, profile="lab" if domain == "juiceshop.test" else "approved_public",
+                               confirmed=getattr(mode, 'target', None) is not None)
             if time.monotonic() - started >= 25:
                 raise TimeoutError("Module time budget exceeded")
             require_transport_scope(domain)

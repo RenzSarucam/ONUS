@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 # AuthConfig, stashed in Redis by routers/scan.py). The dispatcher fetches it
 # once and passes it in, so the pure half never reads Redis itself. Every other
 # module gets auth=None and ignores the param.
-_AUTH_MODULES = {'webscan', 'owasp'}
+_AUTH_MODULES = {'webscan'}
 
 # The one module whose id ('nuclei') differs from its file name ('nuclei_scan').
 # The pure function is still `scan_<id>` (scan_nuclei) - only the import path
@@ -27,8 +27,15 @@ def _pure_fn(module: str):
 
 
 def _get_auth(module: str, scan_id: str):
-    if module not in _AUTH_MODULES:
+    if module not in _AUTH_MODULES and module != 'owasp':
         return None
+    if module == 'owasp':
+        from database import SessionLocal
+        from models import Scan
+        with SessionLocal() as db:
+            scan = db.query(Scan).filter(Scan.id == scan_id).first()
+            if not scan or getattr(scan, 'execution_profile', None) != 'original':
+                return None
     from tasks.auth_store import get_scan_auth
     return get_scan_auth(scan_id)
 
@@ -43,7 +50,11 @@ def require_scan_scope(db, scan, domain, auth):
     authenticated = auth is not None
     if scan.credentialed is None or (authenticated and scan.credentialed is not True):
         raise PermissionError("Unknown or inconsistent credential intent")
-    if scan.credentialed:
+    profile = getattr(scan, 'execution_profile', None) or 'bounded'
+    policy = getattr(scan, 'authorization_policy', None)
+    if profile not in ('bounded', 'original') or (profile == 'original' and policy != 'operator_confirmation'):
+        raise PermissionError('Invalid execution profile')
+    if scan.credentialed and profile != 'original':
         # Login and verifier clients do not yet share a verified transport boundary.
         raise PermissionError("Credentialed execution unavailable")
     policy = getattr(scan, 'authorization_policy', None)
@@ -84,9 +95,10 @@ class ExecutionUnavailable(PermissionError):
 
 class ConfirmedMode(str):
     """Carry the revalidated URL alongside the backward-compatible mode value."""
-    def __new__(cls, mode, target):
+    def __new__(cls, mode, target, execution_profile='bounded'):
         result = super().__new__(cls, mode)
         result.target = target
+        result.execution_profile = execution_profile
         return result
 
 
@@ -100,13 +112,17 @@ def _authorized_mode(scan_id, domain, module, auth):
         if not scan or scan.status != 'running':
             raise PermissionError("No running scan")
         require_scan_scope(db, scan, domain, auth)
+        if getattr(scan, 'execution_profile', None) == 'original' and scan.credentialed and module in ('webscan', 'owasp') and auth is None:
+            raise PermissionError('Target authentication expired or unavailable')
         if module not in module_ids_for_mode(scan.scan_type):
             raise PermissionError("Module outside approved scope")
         if getattr(scan, 'authorization_policy', None) == 'operator_confirmation':
-            if module != 'headers':
+            if module not in ('headers', 'tech_fingerprint', 'recon', 'owasp', 'ssl_tls',
+                              'nuclei', 'enumeration', 'webscan'):
                 raise ExecutionUnavailable('This collector has not demonstrated exact URL scope for operator-confirmed jobs')
             from scan_target import parse_scan_target
-            return ConfirmedMode(scan.scan_type, parse_scan_target(scan.target_url))
+            return ConfirmedMode(scan.scan_type, parse_scan_target(scan.target_url),
+                                 getattr(scan, 'execution_profile', None) or 'bounded')
         if module in ("recon", "owasp"):
             from tasks.bounded_web import enabled
             if not enabled(domain, scan.scan_type):
@@ -140,18 +156,28 @@ def dispatch_scan(module: str, scan_id: str, domain: str, quick: bool = False) -
     quick (tech_fingerprint only) selects WhatWeb-only, skipping WAFW00F's
     active WAF probes — the Quick Assessment profile."""
     try:
-        if module == "tech_fingerprint":
-            raise ExecutionUnavailable("Technology execution consumes authorized Headers evidence only")
         auth = _get_auth(module, scan_id)
         mode = _authorized_mode(scan_id, domain, module, auth)
         target = getattr(mode, 'target', None)
         quick = mode == 'quick'
-        if not module_execution_available(module):
+        if getattr(mode, 'execution_profile', 'bounded') == 'original':
+            from tasks.restored_runtime import available, collect
+            if not available(module):
+                raise ExecutionUnavailable('Original runtime acceptance required')
+            if module == 'ssl_tls' and target.scheme != 'https':
+                return build_module_result(module, [], status='skipped', error='TLS not applicable to an HTTP target')
+            return collect(module, scan_id, domain, mode, auth, quick=quick)
+        if module == "tech_fingerprint":
+            raise ExecutionUnavailable("Technology execution consumes authorized Headers evidence only")
+        if not module_execution_available(module) and not (target is not None and module in ('recon', 'owasp', 'ssl_tls')):
             raise ExecutionUnavailable("Execution unavailable")
         from net_guard import assert_public_host, scan_transport_scope
         if module == "ssl_tls":
-            from tasks.tls_collector import destination
-            destination(domain)
+            if target is not None and target.scheme != 'https':
+                return build_module_result(module, [], status='skipped', error='TLS not applicable to an HTTP target')
+            if target is None:
+                from tasks.tls_collector import destination
+                destination(domain)
         elif target is None:
             assert_public_host(domain)
         if module in ("nuclei", "enumeration", "webscan"):

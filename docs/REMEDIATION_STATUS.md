@@ -1,5 +1,15 @@
 # ONUS remediation status — 20 November 2026
 
+**26 November continuation:** use [current status](CURRENT_STATUS.md) for the
+active coverage work and remaining gates. Everything dated 20 November below
+is historical and must not override the later accepted local runtime record.
+
+**Current local runtime, 25 November:** bounded operator-confirmed Full scanning
+is activated with all eight module capabilities. Browser-to-PDF acceptance,
+data preservation, partial coverage and the earlier unproven Nikto refusal are
+recorded in [Full runtime continuation](FULL_RUNTIME_2026-11-25.md). The dated
+snapshots below remain historical; production readiness is not claimed.
+
 Source baseline for Docker verification: `982294a5032f95878dfdddbad08cc7002756c813`, branch `main`.
 The earlier remediation was committed before this Docker session. New runtime/test fixes remain uncommitted; no commit, push or deployment was performed in this verification. `ONUS_FULL_CODEBASE_AUDIT.md` remains the historical audit baseline.
 
@@ -33,7 +43,7 @@ Final source checks on 20 November 2026 (overlapping coverage; do not sum focuse
 
 One earlier independent test invocation omitted the required 64-bit PDF DLL configuration and reported 23 PDF-related import failures (x86 GTK mismatch), 571 passes and 9 skips. The final 622-pass run above used the correct library configuration and resolves that verification gap. The local PDF dependencies are `D:/onus-r2-host-tools/v70.0` and `D:/onus-r2-host-tools/fonts.conf`; these machine paths are not deployment requirements.
 
-## Remaining gates
+## Historical remaining gates, 20 November 2026
 
 1. Docker availability is resolved. Native PostgreSQL/Redis/Celery migrations, queue/report and backup/restore checks now pass; all five tool binaries and selected kernel isolation probes now pass on actual Linux containers.
 2. The contained scanner fixture deliberately uses a synthetic capability API. Native durable authorization tests are separate. Verify the real authenticated API, persisted approvals/claims, worker leases and host broker together, including revocation/cancellation races and retry exhaustion with actual tools.

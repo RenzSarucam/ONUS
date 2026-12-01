@@ -10,6 +10,7 @@ from celery.exceptions import SoftTimeLimitExceeded
 
 from tasks.base_task import BaseTask, normalize_finding, update_module_status, build_module_result
 from tasks.celery_app import app
+from tasks.base_task import module_task_limits
 
 logger = logging.getLogger(__name__)
 MODULE = 'headers'
@@ -325,7 +326,10 @@ def scan_headers(scan_id: str, domain: str, auth: dict = None) -> dict:
     findings = []
     try:
         from tasks.shared_technology import enabled
-        observation = {} if enabled(domain) else None
+        from net_guard import _job_scope
+        scope = _job_scope.get()
+        mode = scope[1] if scope is not None else 'quick'
+        observation = {} if enabled(domain, mode) else None
         findings = _run_headers(scan_id, domain, observation) if observation is not None else _run_headers(scan_id, domain)
         result = build_module_result(MODULE, findings, {}, status='success',
                                     duration_seconds=time.monotonic() - start)
@@ -343,7 +347,7 @@ def scan_headers(scan_id: str, domain: str, auth: dict = None) -> dict:
                                     error=type(e).__name__, duration_seconds=time.monotonic() - start)
 
 
-@app.task(base=BaseTask, name='tasks.headers.run_headers', soft_time_limit=18, time_limit=20)
+@app.task(base=BaseTask, name='tasks.headers.run_headers', **module_task_limits("headers", 18, 20))
 def run_headers(scan_id: str, domain: str) -> dict:
     """Dispatcher: owns the DB status writes (module namespace); tasks.dispatch
     picks where the pure half runs (local subprocess vs Modal)."""
@@ -352,7 +356,12 @@ def run_headers(scan_id: str, domain: str) -> dict:
     from tasks.dispatch import dispatch_scan
     envelope = dispatch_scan(MODULE, scan_id, domain)
     from tasks.shared_technology import enabled, derive
-    if enabled(domain):
+    from tasks.dispatch import _authorized_mode
+    try:
+        shared = enabled(domain, _authorized_mode(scan_id, domain, MODULE, None))
+    except PermissionError:
+        shared = False
+    if shared:
         companion = derive(envelope, scan_id, domain)
         envelope["shared_technology"] = companion
         update_module_status(scan_id, "tech_fingerprint", terminal_module_status(companion), domain=domain)

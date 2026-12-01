@@ -98,6 +98,8 @@ def scan_orchestrator(self, scan_id: str, domain: str, mode: str = 'full') -> No
         scan.status = ScanStatus.running
         scan.started_at = datetime.utcnow()
         scan.module_statuses = {module_id: 'queued' for module_id in module_ids}
+        from tasks.shared_technology import enabled_for_scan
+        shared_technology = enabled_for_scan(scan)
         db.commit()
         logger.info("scan_orchestrator: scan %s started for %s (mode=%s)", scan_id, domain, mode)
     finally:
@@ -126,8 +128,7 @@ def scan_orchestrator(self, scan_id: str, domain: str, mode: str = 'full') -> No
         'nuclei': run_nuclei.s(scan_id, domain),
         'enumeration': run_enumeration.s(scan_id, domain),
     }
-    from tasks.shared_technology import enabled
-    dispatch_ids = [m for m in module_ids if not (m == "tech_fingerprint" and enabled(domain, mode))]
+    dispatch_ids = [m for m in module_ids if not (m == "tech_fingerprint" and shared_technology)]
     scanning_group = group(*(all_sigs[m] for m in dispatch_ids))
 
     try:
@@ -284,8 +285,8 @@ def retry_failed_modules(scan_id: str, domain: str) -> None:
         retryable = [m for m in failed if retry_counts.get(m, 0) < MAX_RETRIES_PER_MODULE]
         if not retryable:
             return
-        from tasks.shared_technology import enabled
-        if enabled(domain) and "headers" in retryable:
+        from tasks.shared_technology import enabled_for_scan
+        if enabled_for_scan(scan) and "headers" in retryable:
             retryable = [m for m in retryable if m != "tech_fingerprint"]
         previous_counts = dict(retry_counts)
         for module in retryable:
@@ -384,6 +385,17 @@ def _finalize(results: list, scan_id: str, domain: str) -> None:
 
     db = SessionLocal()
     scan = None
+    def current_analysis():
+        # Verification, AI and PDF rendering run outside a row lock. Re-read
+        # durable state before publishing their output; a stale ORM object
+        # must never turn a cancelled assessment back into a complete scan.
+        with db.no_autoflush:
+            current = db.query(Scan).filter(Scan.id == scan_id).populate_existing().with_for_update().first()
+        if not current or current.domain != domain or current.status != ScanStatus.analysing:
+            return None
+        from tasks.dispatch import require_scan_scope
+        require_scan_scope(db, current, domain, None)
+        return current
     try:
         scan = db.query(Scan).filter(Scan.id == scan_id).with_for_update().first()
         if (not scan or scan.domain != domain or
@@ -416,7 +428,15 @@ def _finalize(results: list, scan_id: str, domain: str) -> None:
         scan.raw_findings = {**aggregated, **tool_state}
         db.commit()
 
-        # Network replay is disabled until every verifier has enforced target egress.
+        from config import settings
+        if getattr(scan, 'execution_profile', None) == 'original' and settings.ENABLE_VERIFICATION:
+            from tasks.restored_runtime import verify
+            aggregated['findings'] = verify(scan_id, domain, aggregated.get('findings', []))
+        scan = current_analysis()
+        if scan is None:
+            return
+        scan.raw_findings = {**aggregated, **tool_state}
+        db.commit()
 
         # --- Step 6: deterministic scoring, then AI description pass ---
         try:
@@ -427,11 +447,16 @@ def _finalize(results: list, scan_id: str, domain: str) -> None:
 
         scan.ai_analysis = ai_result
         scan.risk_score = ai_result.get('risk_score', 0)
-        db.commit()
 
         # --- Step 7: PDF report generation ---
         from reports.generator import generate_pdf
-        pdf_bytes = generate_pdf(scan, ai_result, store_in_db=False)
+        with db.no_autoflush:
+            pdf_bytes = generate_pdf(scan, ai_result, store_in_db=False)
+        scan = current_analysis()
+        if scan is None:
+            return
+        scan.ai_analysis = ai_result
+        scan.risk_score = ai_result.get('risk_score', 0)
         report = Report(scan_id=scan.id, pdf_data=pdf_bytes)
         db.add(report)
 
@@ -462,8 +487,10 @@ def _finalize(results: list, scan_id: str, domain: str) -> None:
         try:
             db.rollback()
             if scan is not None:
-                scan.status = ScanStatus.failed
-                db.commit()
+                scan = db.query(Scan).filter(Scan.id == scan_id).populate_existing().with_for_update().first()
+                if scan and scan.status in (ScanStatus.running, ScanStatus.analysing, ScanStatus.awaiting_user_decision):
+                    scan.status = ScanStatus.failed
+                    db.commit()
         except Exception:
             pass
     finally:
@@ -485,13 +512,29 @@ def _incomplete_modules_warning(module_execution: list) -> Optional[str]:
     a failed/timed-out module is actively misleading about the target's
     security posture (ARCHITECTURE.md Section 4.4).
     """
-    incomplete = [m for m in module_execution if m.get('status') != 'success']
-    if not incomplete:
-        return None
-    return (
-        f'Note: {len(incomplete)} of {len(module_execution)} scan modules did not '
-        f'complete successfully. Results may be incomplete - see Technical Appendix.'
-    )
+    failed, partial, skipped, not_applicable, tool_failures = [], [], [], [], []
+    for module in module_execution:
+        name, status = module.get('module', 'unknown'), module.get('status')
+        if status == 'partial':
+            partial.append(name)
+        elif status == 'skipped':
+            if name == 'ssl_tls' and module.get('error') == 'TLS not applicable to an HTTP target':
+                not_applicable.append('ssl_tls (HTTP target)')
+            else:
+                skipped.append(name)
+        elif status != 'success':
+            failed.append(name)
+        errors = [tool for tool, state in (module.get('tool_statuses') or {}).items()
+                  if state != 'success']
+        if errors:
+            tool_failures.append(f"{name} ({', '.join(errors)})")
+    parts = []
+    for label, names in [('Failed or unfinished modules', failed), ('Failed tools', tool_failures),
+                         ('Limited coverage', partial), ('Not applicable', not_applicable),
+                         ('Skipped modules', skipped)]:
+        if names:
+            parts.append(f"{label}: {', '.join(names)}.")
+    return ' '.join(parts) or None
 
 
 def _score_and_describe(aggregated: dict, domain: str) -> dict:

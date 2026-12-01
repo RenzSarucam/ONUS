@@ -30,12 +30,13 @@ _TOKEN = re.compile(r"[a-fA-F0-9]{64}\Z")
 _DENIED = {"allowed": False, "remaining": 0}
 
 
-def enabled(module, domain, mode):
+def enabled(module, domain, mode, *, operator_confirmed=False):
     """Feature availability only; every operation also checks current scope."""
     return (type(module) is str and module in POLICY
-            and (domain == "juiceshop.test" or os.environ.get("ONUS_APPROVED_HTTP") == "1")
-            and mode == "full" and settings.REQUIRE_AUTH is True
-            and settings.SCANNER_BACKEND == "local" and os.environ.get("ONUS_LAB_FULL") == "1"
+            and (operator_confirmed or domain == "juiceshop.test" or os.environ.get("ONUS_APPROVED_HTTP") == "1")
+            and mode == "full" and (operator_confirmed or settings.REQUIRE_AUTH is True)
+            and settings.SCANNER_BACKEND == "local"
+            and (operator_confirmed or os.environ.get("ONUS_LAB_FULL") == "1")
             and module in {value.strip() for value in os.environ.get("ONUS_CONTAINED_TOOLS", "").split(",")})
 
 
@@ -59,16 +60,16 @@ def _locked(db, scan_id):
 
 
 def _authorize(db, scan, module, domain=None, lease=None):
-    # These tools still consume host-root scopes. They cannot inherit broader
-    # permissions from a confirmation for a URL/path they do not preserve.
-    if getattr(scan, 'authorization_policy', None) == 'operator_confirmation':
-        _refuse()
+    operator_confirmed = getattr(scan, 'authorization_policy', None) == 'operator_confirmation'
     if (scan.status != "running" or not scan.user_id
-            or not enabled(module, scan.domain, scan.scan_type)
+            or not enabled(module, scan.domain, scan.scan_type, operator_confirmed=operator_confirmed)
             or (domain is not None and scan.domain != domain)
             or (lease is not None and lease.get("owner_id") != str(scan.user_id))):
         _refuse()
     require_scan_scope(db, scan, scan.domain, None)
+    if lease is not None and (lease.get("target_url") != (scan.target_url if operator_confirmed else None)
+            or lease.get("authorization_digest") != (scan.authorization_digest if operator_confirmed else None)):
+        _refuse()
     if lease is not None and lease.get("runtime") is not None:
         from tasks.contained_tool import runtime_record
         if runtime_record(module) != lease["runtime"]:
@@ -149,8 +150,11 @@ def enqueue(db, scan_id, domain, module, *, runtime=None) -> str:
                 audit["status"] = previous["result"].get("status")
             history = history + [audit]
         request_id = str(uuid.uuid4())
+        operator_confirmed = getattr(scan, 'authorization_policy', None) == 'operator_confirmation'
         raw["_tool_leases"][module] = {"id": request_id, "state": "pending", "deadline": 0,
-                                      "used": 0, "owner_id": str(scan.user_id), "history": history}
+                                      "used": 0, "owner_id": str(scan.user_id), "history": history,
+                                      "target_url": scan.target_url if operator_confirmed else None,
+                                      "authorization_digest": scan.authorization_digest if operator_confirmed else None}
         if runtime is not None:
             raw["_tool_leases"][module]["runtime"] = runtime
         scan.raw_findings = raw
@@ -212,6 +216,7 @@ def claim(db, scan_id, module, request_id, token) -> dict:
         db.commit()
         return {"scan_id": str(scan.id), "domain": scan.domain, "module": module,
                 "request_id": request_id, "deadline": deadline, "budget": remaining,
+                "target_url": lease.get("target_url"),
                 **({"runtime": lease["runtime"]} if lease.get("runtime") is not None else {})}
     except Exception:
         db.rollback()

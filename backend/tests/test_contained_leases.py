@@ -161,7 +161,7 @@ def test_enqueue_preserves_raw_state_and_pending_returns_minimal_identifiers(con
 
 def test_claim_is_single_use_and_persists_only_hash(context):
     request_id, claimed = start(context)
-    assert claimed == {"scan_id": str(context.scan.id), "domain": "juiceshop.test",
+    assert claimed == {"scan_id": str(context.scan.id), "domain": "juiceshop.test", "target_url": None,
                        "module": "nuclei", "request_id": request_id,
                        "deadline": 1060.0, "budget": 4}
     lease = context.scan.raw_findings["_tool_leases"]["nuclei"]

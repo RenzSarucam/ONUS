@@ -106,6 +106,7 @@ def normalize_domain(v: str) -> str:
 
 
 class ScanRequest(BaseModel):
+    execution_profile: Optional[Literal['bounded', 'original']] = None
     domain: str
     authorization_policy: Optional[Literal['managed', 'operator_confirmation']] = None
     target_url: Optional[str] = None
@@ -279,11 +280,14 @@ class AuthUserResponse(BaseModel):
 
 
 class ScanStatusResponse(BaseModel):
+    execution_profile: Literal['bounded', 'original'] = 'bounded'
+    module_descriptions: Dict[str, str] = Field(default_factory=dict)
     job_id: UUID
     domain: str
     status: str
     progress: int
     started_at: Optional[datetime]
+    completed_at: Optional[datetime] = None
     modules: Dict[str, str]
     # Only populated while status == 'awaiting_user_decision' - the operator
     # decision modal's reason for existing is showing exactly what failed.
@@ -296,7 +300,7 @@ class ScanStatusResponse(BaseModel):
     queue_position: Optional[int] = None
     waiting_for_capacity: bool = False
 
-    @field_serializer('started_at')
+    @field_serializer('started_at', 'completed_at')
     def _serialize_started_at(self, dt: Optional[datetime]) -> Optional[str]:
         """
         Always emit an explicit UTC-marked ISO8601 string, regardless of
@@ -328,6 +332,8 @@ class ScanModuleInfo(BaseModel):
 
 
 class ScanModulesResponse(BaseModel):
+    execution_profile: Literal['bounded', 'original'] = 'bounded'
+    requires_original_runtime: bool = False
     authorization_policy: Literal['managed', 'operator_confirmation'] = 'managed'
     requires_operator_confirmation: bool = True
     requires_developer_approval: bool = True

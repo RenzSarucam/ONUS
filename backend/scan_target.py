@@ -61,11 +61,27 @@ def parse_scan_target(value: str) -> ScanTarget:
     return ScanTarget(url, host, parsed.scheme, port, urlsplit(url).path)
 
 
-def target_allows_url(target: ScanTarget, candidate: str) -> bool:
+def target_allows_url(target: ScanTarget, candidate: str, *, mode: str = 'quick') -> bool:
     try:
         other = parse_scan_target(candidate)
         return ((target.scheme, target.host, target.port) == (other.scheme, other.host, other.port)
-                and (other.path == target.path or other.path.startswith(target.path.rstrip('/') + '/'))
-                and urlsplit(target.url).query == urlsplit(other.url).query)
+                and (mode == 'full' or ((other.path == target.path or other.path.startswith(target.path.rstrip('/') + '/'))
+                and urlsplit(target.url).query == urlsplit(other.url).query)))
     except (ValueError, UnicodeError):
         return False
+
+
+def confirmed_probe_url(target: ScanTarget, relative_path: str) -> str:
+    """Map the collector's homepage to the signed page without following redirects."""
+    relative = urlsplit(relative_path)
+    if (not relative_path.startswith('/') or relative_path.startswith('//')
+            or relative.scheme or relative.netloc or relative.fragment or '\\' in relative_path
+            or any(ord(char) < 32 for char in relative_path)):
+        raise ValueError('Invalid relative probe path')
+    if relative_path == '/':
+        return target.url
+    original = urlsplit(target.url)
+    if relative.path == '/' and relative.query:
+        query = '&'.join(value for value in (original.query, relative.query) if value)
+        return urlunsplit((original.scheme, original.netloc, original.path, query, ''))
+    return urlunsplit((original.scheme, original.netloc, relative.path, relative.query, ''))

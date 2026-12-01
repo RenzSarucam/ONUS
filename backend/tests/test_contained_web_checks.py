@@ -80,7 +80,7 @@ def test_owasp_rejects_other_domains_before_fetch(domain):
 
 
 @pytest.mark.parametrize("reply", [TimeoutError("secret"), ValueError("secret"),
-                                   response(b"x" * 65537), response(status=302),
+                                   response(b"x" * 262145), response(status=302),
                                    {"status": 200, "headers": {}, "body": "bad type"}])
 def test_no_false_success_when_first_owasp_request_unavailable(reply):
     fetch = Fetch({"/": reply})

@@ -44,6 +44,29 @@ SCAN_MODULES = [
      'description': 'Contained bounded FFUF path observations, with baseline suppression; runtime acceptance required.'},
 ]
 SCAN_MODULE_IDS = [m['id'] for m in SCAN_MODULES]
+ORIGINAL_DESCRIPTIONS = {
+    'recon': 'Original subdomain, DNS, WHOIS and port reconnaissance tools.',
+    'webscan': 'ZAP active scanning, Katana crawling and Nikto assessment with target login support.',
+    'ssl_tls': 'testssl.sh and sslscan protocol, cipher and certificate assessment.',
+    'headers': 'Original security response header and cookie assessment.',
+    'owasp': 'Original OWASP crawler and vulnerability checks with target login support.',
+    'tech_fingerprint': 'WhatWeb technology identification and Full assessment WAFW00F detection.',
+    'nuclei': 'Original curated Nuclei vulnerability template categories.',
+    'enumeration': 'FFUF directory and file enumeration with original wordlists.',
+}
+
+
+def module_task_limits(module, bounded_soft, bounded_hard, *, execution_profile=None):
+    """Worker ceilings permit original tools; persisted consent still selects execution."""
+    profile = settings.SCANNER_EXECUTION_PROFILE if execution_profile is None else execution_profile
+    if profile != 'original':
+        return {'soft_time_limit': bounded_soft, 'time_limit': bounded_hard}
+    soft, hard = {
+        'recon': (1650, 1800), 'webscan': (480, 540), 'ssl_tls': (300, 360),
+        'headers': (300, 360), 'owasp': (540, 600), 'tech_fingerprint': (120, 150),
+        'nuclei': (660, 720), 'enumeration': (220, 280),
+    }[module]
+    return {'soft_time_limit': scaled_timeout(soft), 'time_limit': scaled_timeout(hard)}
 
 # Quick Assessment (scan mode 'quick') runs ONLY these fully-passive / low-impact
 # modules — the backend-enforced allowed set, never decided by the frontend.

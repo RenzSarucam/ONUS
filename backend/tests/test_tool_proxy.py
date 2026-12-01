@@ -90,3 +90,75 @@ def test_incomplete_request_is_closed_before_header_parsing_can_block(proxy):
         client.sendall(b"GET /")
         assert client.recv(1) == b""
     assert context.calls == []
+
+
+@pytest.mark.parametrize('target_url,expected', [
+    ('http://192.168.1.20:8080/App/', 'http://192.168.1.20:8080/robots.txt'),
+    ('https://example.org:8443/App/', 'https://example.org:8443/robots.txt'),
+])
+def test_confirmed_proxy_uses_original_scheme_host_and_port(monkeypatch, target_url, expected):
+    import time
+    from scan_target import parse_scan_target
+    from tool_runtime.proxy import JobContext
+    seen = []
+    class Response:
+        status_code = 200
+        headers = {'content-type': 'text/plain'}
+        def iter_content(self, size):
+            yield b'fixture'
+        def close(self):
+            pass
+    monkeypatch.setattr('net_guard.guarded_get',
+                        lambda url, **kwargs: (seen.append(url) or Response()))
+    config = {'scan_id': '12345678-1234-1234-1234-123456789abc',
+              'request_id': '12345678-1234-1234-1234-123456789abd',
+              'module': 'enumeration', 'domain': parse_scan_target(target_url).host,
+              'target_url': target_url, 'token': 'a' * 64,
+              'deadline': time.time() + 60, 'api': 'http://backend:8000'}
+    context = JobContext(config)
+    monkeypatch.setattr(context, 'permit', lambda consume: True)
+    assert context.fetch('/robots.txt')[0] == 200
+    assert seen == [expected]
+    config['domain'] = 'other.example'
+    with pytest.raises(ValueError, match='origin'):
+        JobContext(config)
+
+
+@pytest.mark.parametrize('size', [81920, 262145])
+def test_proxy_serves_bounded_login_bodies_and_refuses_oversized_ones(proxy, size):
+    address, context = proxy
+    context.fetch = lambda path: (200, {'content-type': 'text/html'}, b'x' * size)
+    status, body = request(address, '/')
+    assert status == (200 if size <= 262144 else 502)
+    if size <= 262144:
+        assert body == b'x' * size
+        assert len(context.observations) == 1
+    else:
+        assert context.observations == []
+
+
+def test_confirmed_proxy_root_requests_the_exact_login_url(monkeypatch):
+    import time
+    from tool_runtime.proxy import JobContext
+    seen = []
+    class Response:
+        status_code = 200
+        headers = {'content-type': 'text/html'}
+        closed = False
+        def iter_content(self, size):
+            for _ in range(10):
+                yield b'x' * 8192
+        def close(self):
+            self.closed = True
+    response = Response()
+    monkeypatch.setattr('net_guard.guarded_get', lambda url, **kw: (seen.append(url) or response))
+    target = 'http://192.168.1.20:99/rop/login?Return=%2Fapp'
+    context = JobContext({'scan_id':'12345678-1234-1234-1234-123456789abc',
+        'request_id':'12345678-1234-1234-1234-123456789abd', 'module':'nuclei',
+        'domain':'192.168.1.20', 'target_url':target, 'token':'a'*64,
+        'deadline':time.time()+60, 'api':'http://backend:8000'})
+    monkeypatch.setattr(context, 'permit', lambda consume: True)
+    status, headers, body = context.fetch('/')
+    assert seen == [target]
+    assert status == 200 and len(body) == 81920
+    assert response.closed
