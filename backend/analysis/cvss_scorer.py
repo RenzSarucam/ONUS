@@ -334,6 +334,10 @@ def score_finding(finding: dict, target_context: Optional[dict] = None) -> dict:
     reliable signal exists yet to act on it.
     """
     ftype = finding.get('type', '')
+    from analysis.report_integrity import OBSERVATION_TYPES, INVENTORY_TYPES
+    if ftype in OBSERVATION_TYPES or ftype in INVENTORY_TYPES:
+        return {'cvss_score': 0.0, 'cvss_vector': None, 'severity': 'Informational',
+                'priority': 5, 'owasp_category': ''}
     vector, trusted_score, authoritative = _resolve_vector(ftype, finding)
     metrics = parse_vector(vector)
 

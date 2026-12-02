@@ -1,3 +1,4 @@
+from reports.sanitization import sanitize_report
 # Vendored from maverickaayush/ONUS revision 4fd65e68d7e346c13ad46d27548b500af937c046.
 # Compatibility changes are documented in PROVENANCE.md.
 from restored_scanners.compat import output_path
@@ -610,13 +611,23 @@ def _run_katana(scan_id: str, domain: str, target_url: str) -> List[dict]:
                 continue
             method = entry.get('method') or request.get('method', 'GET')
             status_code = entry.get('status_code') or response.get('status_code', '')
+            try:
+                status_code = int(status_code)
+                if not 100 <= status_code <= 599:
+                    status_code = None
+            except (ValueError, TypeError):
+                status_code = None
+            kind = 'endpoint_not_found' if status_code == 404 else 'endpoint_unconfirmed' if status_code is None else 'crawled_endpoint_katana'
             finding = normalize_finding(
-                module=MODULE, tool='katana', type_='crawled_endpoint_katana',
-                title=f'Endpoint discovered: {method} {endpoint}',
+                module=MODULE, tool='katana', type_=kind,
+                title=f'Crawler candidate URL: {method} {endpoint}' if status_code is None or status_code == 404 else f'Crawler response HTTP {status_code}: {method} {endpoint}',
                 evidence=f'Discovered by Katana JS crawler | Status: {status_code}',
                 severity='Informational', target=domain,
             )
             finding['endpoint'] = endpoint
+            finding['http_status'] = status_code
+            finding['details'] = {'response_context': {'url': sanitize_report(endpoint), 'method': method,
+                'http_status': status_code, 'source_tool': 'katana'}}
             findings.append(finding)
 
     except subprocess.TimeoutExpired:
@@ -637,19 +648,15 @@ def _run_katana(scan_id: str, domain: str, target_url: str) -> List[dict]:
 
 def _js_hidden_endpoints_finding(domain: str, zap_findings: List[dict],
                                   katana_findings: List[dict]) -> Optional[dict]:
-    """Diff Katana's crawled endpoints against ZAP's alert URLs (once both
-    threads have finished) and flag routes ZAP's HTML spider never saw."""
-    zap_urls = {f['evidence'].split(' | ', 1)[0] for f in zap_findings if f.get('evidence')}
+    """Alerts are not crawler inventory; do not infer undiscovered JS routes."""
     katana_endpoints = {f['endpoint'] for f in katana_findings if f.get('endpoint')}
-    hidden = katana_endpoints - zap_urls
-    if not hidden:
+    if not katana_endpoints:
         return None
     return normalize_finding(
-        module=MODULE, tool='katana', type_='js_hidden_endpoints',
-        title=f'{len(hidden)} endpoints only visible to JS crawler',
-        evidence="These routes were not discoverable by ZAP's HTML spider "
-                 "and may not have been actively tested.",
-        severity='Low', cvss=3.5, target=domain,
+        module=MODULE, tool='katana', type_='crawl_coverage_observation',
+        title='Crawler discovery comparison unavailable',
+        evidence=f'Katana recorded {len(katana_endpoints)} candidate URL(s). ZAP vulnerability alert URLs are not its complete spider inventory; no JS-only discovery conclusion was established.',
+        severity='Informational', cvss=0, target=domain,
     )
 
 
@@ -725,16 +732,20 @@ def _run_nikto(scan_id: str, domain: str, target_url: str) -> List[dict]:
                         'verification_target': {'url': urljoin(target_url, uri)},
                     }
 
-                findings.append(normalize_finding(
+                header_observation = bool(re.search(r'(?:security header.*missing|(?:content-security-policy|permissions-policy|x-content-type-options|referrer-policy|strict-transport-security|x-frame-options).*(?:missing|not (?:present|defined|found|set)))', msg, re.I))
+                finding = normalize_finding(
                     module=MODULE,
                     tool='nikto',
-                    type_='nikto_finding',
+                    type_='nikto_header_observation' if header_observation else 'nikto_finding',
                     title=(msg[:120] if msg else 'Nikto finding'),
                     evidence=evidence,
-                    severity='Low',
+                    severity='Informational' if header_observation else 'Low',
                     target=domain,
                     **verify_kwargs,
-                ))
+                )
+                finding['details'] = {'response_context': {'url': sanitize_report(urljoin(target_url, uri) if uri else target_url),
+                    'method': method or None, 'http_status': None, 'source_tool': 'nikto', 'response_retained': False}}
+                findings.append(finding)
 
     except subprocess.TimeoutExpired:
         logger.warning("Nikto timed out for scan %s", scan_id)

@@ -443,7 +443,7 @@ def _finalize(results: list, scan_id: str, domain: str) -> None:
             ai_result = _score_and_describe(aggregated, domain)
         except Exception as e:
             logger.error("Scoring/analysis failed for scan %s: %s", scan_id, e)
-            ai_result = _rule_based_fallback(aggregated)
+            ai_result = _rule_based_fallback(aggregated, domain)
 
         scan.ai_analysis = ai_result
         scan.risk_score = ai_result.get('risk_score', 0)
@@ -584,6 +584,13 @@ def _score_and_describe(aggregated: dict, domain: str) -> dict:
     # from a template or the AI.
     platform = detect_platform(findings)
     for f in findings:
+        context = (f.get('details') or {}).get('response_context') or {}
+        if context.get('url'):
+            from reports.sanitization import sanitize_report
+            method = context.get('method') or 'method not retained'
+            status = context.get('http_status')
+            label = f'Recorded response: {method} {sanitize_report(context["url"])} (HTTP {status if status is not None else "status not retained"}). '
+            f['description'] = label + f['description']
         f['actionability'] = classify_actionability(f, platform)
         if platform:
             apply_platform_context(f, platform)
@@ -591,9 +598,12 @@ def _score_and_describe(aggregated: dict, domain: str) -> dict:
     findings.sort(key=lambda f: (f.get('priority', 5), -f.get('cvss_score', 0)))
 
     module_execution = aggregated.get('module_execution', [])
+    from analysis.report_integrity import factual_summary, coverage_limited
 
     return {
-        'executive_summary': ai_result.get('executive_summary', ''),
+        'executive_summary': factual_summary(findings, domain, module_execution),
+        'ai_executive_summary': ai_result.get('executive_summary', ''),
+        'assessment_limited': coverage_limited(module_execution),
         'risk_score': risk_score,
         'findings': findings,
         'total_critical': counts['Critical'],
@@ -608,7 +618,7 @@ def _score_and_describe(aggregated: dict, domain: str) -> dict:
     }
 
 
-def _rule_based_fallback(aggregated: dict) -> dict:
+def _rule_based_fallback(aggregated: dict, domain: str = 'the assessed target') -> dict:
     """
     Outer safety net used only if _score_and_describe() itself raises (e.g.
     cvss_scorer import fails) - analyse()/score_finding() already have their
@@ -617,6 +627,7 @@ def _rule_based_fallback(aggregated: dict) -> dict:
     """
     from analysis.cvss_scorer import score_finding, compute_risk_score
     from analysis.ollama_client import _generic_remediation
+    from analysis.report_integrity import factual_summary, coverage_limited
 
     findings = aggregated.get('findings', [])
     counts = {'Critical': 0, 'High': 0, 'Medium': 0, 'Low': 0, 'Informational': 0}
@@ -640,7 +651,8 @@ def _rule_based_fallback(aggregated: dict) -> dict:
     module_execution = aggregated.get('module_execution', [])
 
     return {
-        'executive_summary': f'Rule-based analysis: {len(findings)} findings detected (AI analysis unavailable).',
+        'executive_summary': factual_summary(findings, domain, module_execution),
+        'assessment_limited': coverage_limited(module_execution),
         'risk_score': risk_score,
         'findings': findings,
         'total_critical': counts['Critical'],

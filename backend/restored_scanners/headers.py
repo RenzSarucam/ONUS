@@ -6,6 +6,7 @@ import logging
 import re
 import time
 import urllib3
+from analysis.report_integrity import hsts_applicable
 from typing import List, Tuple
 
 import requests
@@ -59,8 +60,8 @@ def _parse_raw_cookies(resp) -> List[Tuple[str, set]]:
         if not parts[0]:
             continue
         name = parts[0].split('=', 1)[0].strip()
-        # Collect directive names (lowercased, no values needed for flag checks)
-        flags = {p.lower().split('=', 1)[0].strip() for p in parts[1:] if p.strip()}
+        # Preserve values for SameSite; Secure and HttpOnly are bare directives.
+        flags = {p.lower().strip() for p in parts[1:] if p.strip()}
         cookies.append((name, flags))
     return cookies
 
@@ -107,14 +108,35 @@ def _check_csp(value: str, domain: str) -> List[dict]:
             severity='Medium', target=domain,
         )]
     findings = []
-    if 'unsafe-inline' in value:
+    policies = []
+    for policy in value.split(','):
+        directives = {}
+        for directive in policy.split(';'):
+            parts = directive.strip().split()
+            if parts:
+                directives.setdefault(parts[0].lower(), [token.lower() for token in parts[1:]])
+        policies.append(directives)
+    def script_list(policy, kind=None):
+        default = policy.get('script-src', policy.get('default-src'))
+        return policy.get(kind, default) if kind else default
+    def permits_inline(tokens):
+        if tokens is None:
+            return True
+        overridden = "'strict-dynamic'" in tokens or any(re.fullmatch(r"'(?:nonce-[a-z0-9+/_-]+={0,2}|sha(?:256|384|512)-[a-z0-9+/_-]+={0,2})'", token) for token in tokens)
+        return "'unsafe-inline'" in tokens and not overridden
+    inline = any(
+        any(tokens is not None and "'unsafe-inline'" in tokens for tokens in lists)
+        and all(permits_inline(tokens) for tokens in lists)
+        for lists in ([script_list(p, kind) for p in policies] for kind in ('script-src-elem', 'script-src-attr')))
+    if inline:
         findings.append(normalize_finding(
             module=MODULE, tool='headers', type_='csp_unsafe_inline',
             title="CSP contains 'unsafe-inline' - weakens XSS protection",
             evidence=f'Content-Security-Policy: {value[:200]}',
             severity='Medium', target=domain,
         ))
-    if 'unsafe-eval' in value:
+    scripts = [script_list(p) for p in policies]
+    if any(tokens is not None and "'unsafe-eval'" in tokens for tokens in scripts) and all(tokens is None or "'unsafe-eval'" in tokens for tokens in scripts):
         findings.append(normalize_finding(
             module=MODULE, tool='headers', type_='csp_unsafe_eval',
             title="CSP contains 'unsafe-eval'",
@@ -248,8 +270,17 @@ def _run_headers(scan_id: str, domain: str) -> List[dict]:
     # Redirect chain check
     findings.extend(_check_redirect_chain(resp, domain))
 
+    response_url = getattr(resp, 'url', None)
+    if not isinstance(response_url, str) or not response_url:
+        response_url = target_url
     # HSTS
-    findings.extend(_check_hsts(headers.get('strict-transport-security', ''), domain))
+    if hsts_applicable(response_url):
+        findings.extend(_check_hsts(headers.get('strict-transport-security', ''), domain))
+    else:
+        findings.append(normalize_finding(MODULE, 'headers', 'hsts_not_applicable',
+            'HSTS policy not applicable to this response',
+            'HSTS requires an HTTPS response on a DNS hostname; HTTP and IP-literal targets do not establish an HSTS policy.',
+            severity='Informational', target=domain))
 
     # CSP
     csp_value = headers.get('content-security-policy', '')
@@ -304,29 +335,37 @@ def _run_headers(scan_id: str, domain: str) -> List[dict]:
 
     # Cookie flags (raw header parsing - reliable across all servers)
     for cookie_name, flags in _parse_raw_cookies(resp):
+        cookie_start = len(findings)
+        csrf_cookie = cookie_name.lower() in {'xsrf-token', 'csrf-token', 'csrftoken', 'xsrf_token', 'csrf_token'}
+        session_cookie = bool(re.search(r'session|sessid|(?:^|[-_])sid$|auth', cookie_name, re.I))
         if 'secure' not in flags:
             findings.append(normalize_finding(
-                module=MODULE, tool='headers', type_='cookie_missing_secure',
+                module=MODULE, tool='headers', type_='cookie_missing_secure' if csrf_cookie or session_cookie else 'cookie_transport_review',
                 title=f'Cookie "{cookie_name}" missing Secure flag',
                 evidence=f'Cookie "{cookie_name}" can be transmitted over plain HTTP',
-                severity='Medium', target=domain,
+                severity='Medium' if csrf_cookie or session_cookie else 'Informational', target=domain,
             ))
         if 'httponly' not in flags:
             findings.append(normalize_finding(
-                module=MODULE, tool='headers', type_='cookie_missing_httponly',
-                title=f'Cookie "{cookie_name}" missing HttpOnly flag',
-                evidence=f'Cookie "{cookie_name}" is accessible via JavaScript (XSS risk)',
-                severity='Medium', target=domain,
+                module=MODULE, tool='headers', type_='cookie_javascript_access' if csrf_cookie else 'cookie_missing_httponly' if session_cookie else 'cookie_httponly_review',
+                title=f'Cookie "{cookie_name}" is JavaScript-readable' if csrf_cookie or not session_cookie else f'Cookie "{cookie_name}" missing HttpOnly flag',
+                evidence=f'Cookie "{cookie_name}" lacks HttpOnly; JavaScript access is not blocked by this attribute',
+                severity='Medium' if session_cookie and not csrf_cookie else 'Informational', target=domain,
             ))
         samesite = next((f for f in flags if f.startswith('samesite')), '')
         samesite_val = samesite.split('=', 1)[-1].strip() if '=' in samesite else ''
         if samesite_val.lower() not in ('strict', 'lax'):
+            review_only = samesite_val.lower() == 'none' and 'secure' in flags or not (session_cookie or csrf_cookie)
             findings.append(normalize_finding(
-                module=MODULE, tool='headers', type_='cookie_missing_samesite',
-                title=f'Cookie "{cookie_name}" missing or weak SameSite attribute',
+                module=MODULE, tool='headers', type_='cookie_samesite_review' if review_only else 'cookie_missing_samesite',
+                title=f'Cookie "{cookie_name}" SameSite configuration review',
                 evidence=f'Cookie "{cookie_name}" SameSite={samesite_val or "not set"}',
-                severity='Low', target=domain,
+                severity='Informational' if review_only else 'Low', target=domain,
             ))
+        for finding in findings[cookie_start:]:
+            finding.setdefault('details', {})['cookie_context'] = {
+                'name': cookie_name, 'purpose_hint': 'csrf_candidate' if csrf_cookie else 'session_candidate' if session_cookie else 'unknown',
+                'purpose_confirmed': False}
 
     # Single Informational finding - all present security headers as a dict
     present = {k: v[:200] for k, v in headers.items() if k in _SECURITY_HEADERS and v}
@@ -338,6 +377,12 @@ def _run_headers(scan_id: str, domain: str) -> List[dict]:
             severity='Informational', target=domain,
         ))
 
+    from reports.sanitization import sanitize_report
+    context = {'url': sanitize_report(response_url[:4096]), 'method': 'GET',
+               'http_status': getattr(resp, 'status_code', None),
+               'headers': {k: v[:4096] for k, v in headers.items() if k in _SECURITY_HEADERS}}
+    for finding in findings:
+        finding.setdefault('details', {})['response_context'] = dict(context)
     return findings
 
 

@@ -1,3 +1,4 @@
+from reports.sanitization import sanitize_report
 # Vendored from maverickaayush/ONUS revision 4fd65e68d7e346c13ad46d27548b500af937c046.
 # Compatibility changes are documented in PROVENANCE.md.
 from restored_scanners.compat import output_path
@@ -425,12 +426,18 @@ def _httpx_findings(live_hosts: List[dict], domain: str) -> List[dict]:
     findings = []
     for host in live_hosts:
         url = host.get('url', '')
-        findings.append(normalize_finding(
-            module=MODULE, tool='httpx', type_='live_subdomain',
-            title=f'Live subdomain: {url}',
+        from urllib.parse import urlsplit
+        hostname = urlsplit(url).hostname or ''
+        is_subdomain = hostname.lower().endswith('.' + domain.lower())
+        finding = normalize_finding(
+            module=MODULE, tool='httpx', type_='live_subdomain' if is_subdomain else 'http_service_observed',
+            title=f'Live subdomain: {url}' if is_subdomain else f'HTTP service response: {url}',
             evidence=f'HTTP {host.get("status_code", "")} - {host.get("title", "")}',
             severity='Informational', target=domain,
-        ))
+        )
+        finding['details'] = {'response_context': {'url': sanitize_report(url), 'method': None,
+            'http_status': host.get('status_code'), 'source_tool': 'httpx'}}
+        findings.append(finding)
         for tech in host.get('tech') or []:
             threshold = _eol_threshold(tech)
             parsed = _parse_version(tech)

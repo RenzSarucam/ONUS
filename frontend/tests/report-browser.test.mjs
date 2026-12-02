@@ -23,6 +23,16 @@ before(async () => {
 })
 after(async()=>{await browser?.close()})
 
+test('partial report labels observed score as a limited assessment',async()=>{
+ const {context,page}=await fixture('/report',pathname=>pathname.endsWith('/findings')?{findings:[],risk_score:11,executive_summary:'Limited assessment.',assessment_limited:true,module_execution:[{module:'webscan',status:'partial'}]}:{domain:'fixture.example',status:'complete'})
+ try{await page.getByText('LIMITED ASSESSMENT',{exact:true}).waitFor();assert.equal(await page.getByText('Observed findings score',{exact:true}).count(),1);assert.equal(await page.getByText('LOW RISK',{exact:true}).count(),0)}finally{await context.close()}
+})
+
+test('historical successful subset retains unknown coverage warning',async()=>{
+ const {context,page}=await fixture('/report',pathname=>pathname.endsWith('/findings')?{findings:[],risk_score:0,executive_summary:'Recorded observations.',module_execution:[{module:'headers',status:'success'}]}:{domain:'fixture.example',status:'complete'})
+ try{await page.getByText('LIMITED ASSESSMENT',{exact:true}).waitFor();assert.equal(await page.getByText('LOW RISK',{exact:true}).count(),0)}finally{await context.close()}
+})
+
 test('completed scan elapsed uses persisted finish time when reopened later',async()=>{
  const {context,page}=await fixture('/status',pathname=>pathname==='/api/scan/modules'?{modules:[]}:{job_id:'fixture',domain:'fixture.example',status:'complete',progress:100,started_at:'2026-11-27T06:37:55Z',completed_at:'2026-11-27T07:01:47Z',modules:{}})
  try{await page.getByText('23:52',{exact:true}).waitFor()}finally{await context.close()}

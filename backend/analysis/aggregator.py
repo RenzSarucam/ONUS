@@ -217,7 +217,8 @@ def aggregate(module_results: List[dict]) -> dict:
     merged: List[dict] = []
 
     for f in flat:
-        key = (f.get('target', ''), f.get('type', ''), f.get('evidence', ''))
+        from analysis.report_integrity import response_identity
+        key = (f.get('target', ''), f.get('type', ''), f.get('evidence', ''), response_identity(f))
         if key in seen:
             existing = merged[seen[key]]
             # Merge found_by lists

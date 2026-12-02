@@ -1,6 +1,6 @@
 # ONUS continuation memory
 
-Updated 1 December 2026, Australia/Perth. This is the active handoff.
+Updated 2 December 2026, Australia/Perth. This is the active handoff.
 
 ## User's intent
 
@@ -12,9 +12,79 @@ instruction is to keep this memory ready so typing `continue` resumes the work.
 
 ## Current task and stopping point
 
+### Report accuracy release COMPLETE (2 December 2026; authoritative)
+
+User asked "can you fix it?" after the ROP report review. Corrections are now
+DEPLOYED at http://127.0.0.1:23000, preserving the current design, original8
+scanner modules, target-authentication flow and every historical record/PDF.
+No owner target was rescanned. Original uploaded PDF SHA256 remains
+96e81d87a9d912df917c1b7420514ea2ffc84b7fdf22a4aa6bd606fd327c21ce.
+
+- Backend/worker `onus-original-accuracy:20261202`:
+  `sha256:e4203538ac92b9517d0940070edd86759271dcb9e0cac4aec572b5a834072de9`.
+- Frontend `onus-original-frontend-accuracy:20261202`:
+  `sha256:a05b8b6143c3a94fc7d0d6c5322416961dc9f78ff40b4ced4f143a5f93b4521e`.
+- AI image/model/resources unchanged from accepted speed build: Qwen2.5:3B,
+  max3AIexplanations,4GiB/4CPUs/repack1/private network/no hostport/read-only
+  weights/unload after generation. Original7B retained. Numeric scoring stays
+  deterministic; inventory observations intentionally carry noCVSS/vector/OWASP.
+- HSTS requires final HTTPS DNS hostname; HTTP/IP not-applicable remains Info.
+  Cookie purpose hints distinguish JS-readable CSRF/unknown cookies from session
+  candidates; SameSite values preserved. CSP parses effective script directives,
+  nonce/hash overrides and multiple policies rather than flagging style-inline.
+- Removed Katana-vs-ZAP-alert JS-only vulnerability inference. Real tools retained.
+ 404/unknown endpoint candidates and IP/root HTTP services have accurate context.
+  Nikto missing-header suggestions without retained responses are attributed,
+  unscored observations. Actual response URL/method/status and allowlisted header
+  values retained; different responses do not deduplicate into one claim.
+- AI prompt context sanitized/whitelisted/bounded. Primary executive summary is
+  factual evidence/coverage text; model summary retained internally for audit,
+  AI finding explanations remain. PDF/dashboard label observed score and limited
+  coverage, including successful subsets and historical unknown coverage.
+
+Validation:870backend/helper tests passed,25skipped,32subtests;32frontend tests
+passed, TypeScript and source-proven offline builds passed. First concurrent
+browser run had an existing loading-state assertion race; isolated/fullrepeat
+passed. Source proof171backend/migration files and65frontend+2buildinputs.
+Two independent reviewers found no remaining blockers after corrections.
+Six-page offline ROP-derived PDF rendered and all pages visually inspected:
+`.tmp/onus-accuracy-pdf`, SHAad90c2767801406feada42e4bd83da773c15cd77f72924b8658278692ba7eec7.
+
+Genuine controlled Full execution `.tmp/onus-accuracy-full-20261202`:
+scan788cafeb-1c04-4a0f-9de2-bed58237b9c1 all8modules/native tools succeeded,
+authJSON/cancellation/actualAI/browser/PDF succeeded;726912bytePDF SHA
+2a79f76ceff55579d1b1d259abdcbe49d8f17965149c3ad7d93c977fd1f8b31a.
+Original execution summary stays FAILED due solely to an obsolete test expecting
+cookie_missing_httponly for harmless fixture_observation=public. Corrected the
+fixture contract to require exact unknown-purpose cookie Info/CVSS0 instead;
+12focusedharness tests pass, including rejection of a wrongly scored observation.
+No native/tool/coverage gates weakened. Saved genuine evidence was accepted after
+correcting the fixture contract in a SEPARATE reviewed validation directory:
+`.tmp/onus-accuracy-reviewed-full-20261202/summary.json`. It preserves original
+failed summary and records correction/hash/no-rerun provenance. Do not describe
+the original execution summary as passed. Nuclei took longer than baseline but
+continued requests and completed without timeout/coverage reduction.
+
+Candidate realAI/PDF probe passed126.6s; deployed-worker probe passed234.65s,
+noDBwrites: `.tmp/onus-accuracy-live-probe` / `onus-accuracy-deployed-probe`.
+PDF text and deterministic numeric fields checked; actual descriptions differ
+from fallback. Livecheck `.tmp/onus-accuracy-final-verification.json` PASSED:
+all4services healthy,8historical table hashes unchanged,1user/12scans/6reports,
+source/broker/HTTP/persistedUTCtimer/unloadedmodel verified. Owner backup and
+actual isolated restore proof:
+`D:/ONUS-current-local/backup-accuracy-20261202-084356/`.
+Migration head remainsc35bd8902e61. Startup command and refreshed idle broker pass.
+Private deployment-status/source manifest/runtime manifest updated. Rollback
+restores prior exact4images/configuration includingAI; no destructive DB restore.
+Plan `docs/superpowers/plans/2026-12-02-report-accuracy.md` complete.
+No remaining work for this accuracy request. Future scans use the fixes;
+historical PDF content is intentionally unchanged. Local CPU inference still
+varies with host load; do not promise specific real-target runtime or blanket
+security correctness/parity from controlled fixtures alone.
+
 ### Active deployment checkpoint (1 December 2026)
 
-### Latest report-quality review (1 December; no code changes)
+### Historical report-quality review (1 December; fixed by release above)
 
 User supplied D:/RenzProject/ROP ONUS report.pdf and another developer's criticism.
 Read all18pages locally/network-none, no target requests. SHA256
@@ -22,8 +92,8 @@ Read all18pages locally/network-none, no target requests. SHA256
 Extraction `.tmp/rop-report-review/extracted.json`/extracted.txt. It is original
 27Nov scan a3858333-f82f-4eea-9a38-5b9944926314, not a new Dec1 scan. PDF states
 36findings:0confirmed/36probable;5Medium/11Low/20Info,11/100lowrisk, INCOMPLETE.
-Important defects identified (still present in current source; speed fixes do
-not establish accuracy):
+Defects identified at review time (corrected by December2 release above;
+historical PDF remains unchanged):
 - pp2,5-7 missingCSP/Permissions/XContent/Referrer claims conflict with pp14-15
   header-present evidence. URLs /rop/login vs/rop/login/ and HTTP403vs200 differ;
   require per-response context, cannot assume same response or global absence.
@@ -49,7 +119,7 @@ No target scans, owner data/report edits or deployment changes for this review.
 If user asks to fix report accuracy next: preserve history/design, add failing
 regressions for applicability/cookiepurpose/crawlcoverage/responsecontext first.
 
-### Performance restoration COMPLETE (1 December 2026; authoritative)
+### Previous performance release COMPLETE (1 December; superseded images)
 
 Live app http://127.0.0.1:23000 is healthy. The owner requested faster scans;
 new performance/timer/AI reliability changes are deployed and verified.

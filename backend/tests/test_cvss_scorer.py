@@ -119,7 +119,7 @@ class TestRuleCatalogue:
         ('no_waf_detected', 'Informational'),
         ('waf_unknown', 'Informational'),
         ('crawled_endpoint_katana', 'Informational'),
-        ('js_hidden_endpoints', 'Low'),
+        ('js_hidden_endpoints', 'Informational'),
         ('nikto_finding', 'Low'),
         ('open_port', 'Informational'),
         ('open_port_naabu', 'Informational'),
