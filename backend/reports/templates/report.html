@@ -499,8 +499,9 @@ a { color: var(--cyan-dim); text-decoration: none; }
   {% endif %}
 
   <div class="risk-ring" style="border:2px solid {{ risk_color }};color:{{ risk_color }};">{{ risk_score }}</div>
-  <div class="risk-label" style="color:{{ risk_color }};">{{ risk_label }}</div>
-  <div class="risk-sub">Overall Risk Score {{ risk_score }} / 100</div>
+  <div class="risk-label" style="color:{{ risk_color }};">{% if assessment_limited %}Limited Assessment{% else %}Recorded Findings{% endif %}</div>
+  <div class="risk-sub">Observed Findings Score {{ risk_score }} / 100</div>
+  <div class="risk-sub">Overall application security has not been established.</div>
 
   {% if prepared_by %}
   <div class="cover-attrib">Prepared by {{ prepared_by }}</div>
@@ -596,6 +597,14 @@ a { color: var(--cyan-dim); text-decoration: none; }
       {% endif %}
     </table>
 
+    {% if finding.details and finding.details.response_context %}
+    {% set response = finding.details.response_context %}
+    <p class="verification-note">Recorded response: {{ response.method or 'method not retained' }} {{ response.url }} | HTTP {{ response.http_status if response.http_status is not none else 'status not retained' }}</p>
+    {% if finding.type == 'headers_present_summary' and response.headers %}
+    <div class="evidence-block">{% for name, value in response.headers.items() %}{{ name }}: {{ value }}
+{% endfor %}</div>
+    {% endif %}
+    {% endif %}
     {% if finding.evidence %}
     <div class="evidence-block">{{ finding.evidence }}</div>
     {% endif %}

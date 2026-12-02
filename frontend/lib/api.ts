@@ -151,6 +151,7 @@ export interface FindingsResponse {
   scan_metadata?: Record<string, unknown>
   incomplete_modules_warning?: string | null
   ai_unavailable?: boolean | null
+  assessment_limited?: boolean | null
   executive_summary: string
   risk_score: number
   total_critical: number

@@ -716,6 +716,7 @@ def get_findings(scan_id: UUID, http_request: Request, db: Session = Depends(get
     findings = analysis.get("findings", [])
 
     return FindingsResponse(
+        assessment_limited=analysis.get('assessment_limited'),
         module_execution=analysis.get("module_execution", []),
         scan_metadata=analysis.get("scan_metadata", {}),
         incomplete_modules_warning=analysis.get("incomplete_modules_warning"),

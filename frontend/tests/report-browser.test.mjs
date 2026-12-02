@@ -23,6 +23,16 @@ before(async () => {
 })
 after(async()=>{await browser?.close()})
 
+test('partial report labels observed score as a limited assessment',async()=>{
+ const {context,page}=await fixture('/report',pathname=>pathname.endsWith('/findings')?{findings:[],risk_score:11,executive_summary:'Limited assessment.',assessment_limited:true,module_execution:[{module:'webscan',status:'partial'}]}:{domain:'fixture.example',status:'complete'})
+ try{await page.getByText('LIMITED ASSESSMENT',{exact:true}).waitFor();assert.equal(await page.getByText('Observed findings score',{exact:true}).count(),1);assert.equal(await page.getByText('LOW RISK',{exact:true}).count(),0)}finally{await context.close()}
+})
+
+test('historical successful subset retains unknown coverage warning',async()=>{
+ const {context,page}=await fixture('/report',pathname=>pathname.endsWith('/findings')?{findings:[],risk_score:0,executive_summary:'Recorded observations.',module_execution:[{module:'headers',status:'success'}]}:{domain:'fixture.example',status:'complete'})
+ try{await page.getByText('LIMITED ASSESSMENT',{exact:true}).waitFor();assert.equal(await page.getByText('LOW RISK',{exact:true}).count(),0)}finally{await context.close()}
+})
+
 test('completed scan elapsed uses persisted finish time when reopened later',async()=>{
  const {context,page}=await fixture('/status',pathname=>pathname==='/api/scan/modules'?{modules:[]}:{job_id:'fixture',domain:'fixture.example',status:'complete',progress:100,started_at:'2026-11-27T06:37:55Z',completed_at:'2026-11-27T07:01:47Z',modules:{}})
  try{await page.getByText('23:52',{exact:true}).waitFor()}finally{await context.close()}
@@ -67,9 +77,15 @@ test('partial zero report displays coverage without invented Recon graph',async(
  try{await page.getByRole('heading',{name:'Assessment coverage'}).waitFor();assert.match(await page.locator('main').innerText(),/recon: skipped/);assert.match(await page.locator('main').innerText(),/host discovery/);assert.match(await page.locator('main').innerText(),/nikto: timeout/);assert.match(await page.locator('main').innerText(),/Requests: 6 \/ 20/);assert.equal(await page.getByText('Recon / Topology',{exact:true}).count(),0)}finally{await context.close()}
 })
 
-test('severity summary counts recorded findings and avoids an empty chart',async()=>{
- const {context,page}=await fixture('/report',pathname=>pathname.endsWith('/findings')?{findings:[{title:'Observed header gap',module:'headers',severity:'Medium',evidence:'Synthetic observation'}],executive_summary:'Review recorded evidence',risk_score:18}:{domain:'fixture.example',status:'complete'})
- try{const summary=page.getByRole('region',{name:'Finding severity summary'});await summary.waitFor();assert.match(await summary.innerText(),/1 recorded finding/);assert.match(await summary.innerText(),/Medium\s+1/);assert.equal(await page.getByText('Severity distribution',{exact:true}).count(),0)}finally{await context.close()}
+test('severity summary counts recorded findings after a delayed response and avoids an empty chart',async()=>{
+ const {context,page}=await fixture('/report',async pathname=>{
+  if(pathname.endsWith('/findings')){
+   await new Promise(resolve=>setTimeout(resolve,300))
+   return {findings:[{title:'Observed header gap',module:'headers',severity:'Medium',evidence:'Synthetic observation'}],executive_summary:'Review recorded evidence',risk_score:18}
+  }
+  return {domain:'fixture.example',status:'complete'}
+ })
+ try{const summary=page.getByRole('region',{name:'Finding severity summary'});await summary.getByText('1 recorded finding',{exact:true}).waitFor();assert.match(await summary.innerText(),/1 recorded finding/);assert.match(await summary.innerText(),/Medium\s+1/);assert.equal(await page.getByText('Severity distribution',{exact:true}).count(),0)}finally{await context.close()}
 })
 
 test('finding expansion keeps complete evidence, structured sources, and remediation lines',async()=>{

@@ -1192,6 +1192,10 @@ _TYPE_REMEDIATION = {
 
 
 def _generic_remediation(finding: dict) -> Tuple[str, str]:
+    from analysis.report_integrity import observation_guidance
+    guidance = observation_guidance(finding)
+    if guidance:
+        return guidance
     matched_paths = (finding.get('details') or {}).get('matched_paths')
     if matched_paths:
         count = len(matched_paths)
@@ -1358,16 +1362,7 @@ def _is_tls_layer(ftype: str) -> bool:
 
 # Inventory / non-vulnerability types: rendered as short informational entries,
 # never sent to the AI, never described as something to "fix".
-_INVENTORY_TYPES = frozenset({
-    'tech_detected', 'waf_detected', 'waf_unknown', 'no_waf_detected',
-    'subdomain_found', 'live_subdomain', 'open_port', 'open_port_naabu',
-    'scan_timeout', 'whois_registrar', 'whois_creation_date', 'whois_nameservers',
-    'whois_abuse_contact', 'dns_a_record', 'dns_mx_record', 'dns_txt_record',
-    'dns_ns_record', 'dns_cname_record', 'headers_present_summary',
-    'testssl_scanTime', 'testssl_capability', 'exposed_path_401', 'exposed_path_403',
-    'exposed_path_301', 'exposed_path_302', 'exposed_admin_panel_denied',
-    'crawled_endpoint_katana', 'auth_login_confirmed',
-})
+from analysis.report_integrity import INVENTORY_TYPES as _INVENTORY_TYPES
 
 # The four report-generation lanes. Kept as plain strings (not an Enum) so they
 # serialize trivially and read clearly in logs/tests.
@@ -1383,6 +1378,9 @@ def report_strategy(finding: dict, platform: Optional[str] = None) -> str:
     layer is owned by a detected managed platform (making generic server-config
     advice wrong). This is what analyse() uses to decide what reaches the LLM."""
     ftype = finding.get('type', '')
+    from analysis.report_integrity import OBSERVATION_TYPES
+    if ftype in OBSERVATION_TYPES:
+        return STRATEGY_INVENTORY
     if ftype in _INVENTORY_TYPES:
         return STRATEGY_INVENTORY
     # A TLS-layer finding on a managed platform: the deterministic facts stay
@@ -1521,6 +1519,7 @@ def _strip_emdashes(obj):
 
 
 def _shape_for_prompt(findings: List[dict], platform: Optional[str] = None) -> List[dict]:
+    from analysis.report_integrity import prompt_response_context
     # Richer per-finding evidence than the old {title, evidence} pair: the module
     # that found it, the confidence tier, and whether the user actually controls
     # the layer - so the model can be specific and honest about who can fix it.
@@ -1533,6 +1532,7 @@ def _shape_for_prompt(findings: List[dict], platform: Optional[str] = None) -> L
             'owasp_category': f.get('owasp_category', ''),
             'severity_hint': str(f.get('severity', 'Informational')).lower(),
             'confidence': f.get('confidence', 'probable'),
+            'response_context': prompt_response_context(f),
             'user_controls_layer': not (bool(platform) and _is_tls_layer(f.get('type', ''))),
         }
         for f in findings

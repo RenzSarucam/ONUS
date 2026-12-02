@@ -96,6 +96,7 @@ export function ReportDashboard({ jobId }: { jobId: string }) {
     aiUnavailable: boolean | null
     summary: string
     risk: number
+    limited: boolean
     counts: Record<Severity, number>
     findings: UiFinding[]
   } | null>(null)
@@ -124,6 +125,7 @@ export function ReportDashboard({ jobId }: { jobId: string }) {
         aiUnavailable: res.ai_unavailable ?? null,
         summary: res.executive_summary || '',
         risk: res.risk_score ?? 0,
+        limited: res.assessment_limited ?? true,
         counts,
         findings,
       })
@@ -226,7 +228,7 @@ export function ReportDashboard({ jobId }: { jobId: string }) {
           <>
             <div className="grid items-stretch gap-5 lg:grid-cols-[240px_1fr]">
               <Panel className="flex items-center justify-center p-6">
-                {loading || !data ? <RingSkeleton /> : <RiskScoreRing score={data.risk} />}
+                {loading || !data ? <RingSkeleton /> : <RiskScoreRing score={data.risk} assessmentLimited={data.limited} observedOnly />}
               </Panel>
               <section aria-label="Finding severity summary" className="flex flex-col justify-center border-y border-line py-6">
                 <h2 className="text-[15px] font-semibold text-ink">Recorded findings</h2>

@@ -388,6 +388,7 @@ class FindingSchema(BaseModel):
 
 
 class FindingsResponse(BaseModel):
+    assessment_limited: Optional[bool] = None
     module_execution: List[dict] = Field(default_factory=list)
     scan_metadata: dict = Field(default_factory=dict)
     incomplete_modules_warning: Optional[str] = None

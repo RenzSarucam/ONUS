@@ -589,7 +589,7 @@ export function Spinner({ className }: { className?: string }) {
 }
 
 // ── RiskScoreRing ── circular gauge, banded, count-up animated.
-export function RiskScoreRing({ score }: { score: number }) {
+export function RiskScoreRing({ score, assessmentLimited = false, observedOnly = false }: { score: number; assessmentLimited?: boolean; observedOnly?: boolean }) {
   const animated = useCountUp(score, 1100)
   const reduced = usePrefersReducedMotion()
   const shown = reduced ? score : Math.round(animated)
@@ -670,9 +670,9 @@ export function RiskScoreRing({ score }: { score: number }) {
           nothing naming the measure. risk_score is a first-class field in the API
           and DB contract, so it gets a visible name rather than relying on the
           reader inferring it from the band. */}
-      <span className="signage mt-3.5 text-[10.5px] text-ink-faint">Risk score</span>
+      <span className="signage mt-3.5 text-[10.5px] text-ink-faint">{observedOnly ? 'Observed findings score' : 'Risk score'}</span>
       <span className="signage mt-1 text-[12px] font-bold" style={{ color: band.color }}>
-        {band.label}
+        {observedOnly ? (assessmentLimited ? 'LIMITED ASSESSMENT' : 'RECORDED FINDINGS') : band.label}
       </span>
     </div>
   )

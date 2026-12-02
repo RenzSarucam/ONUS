@@ -71,6 +71,7 @@ test('changing the confirmed target requires another confirmation', async () => 
     const checkbox = f.page.locator('input[type=checkbox]').first()
     await checkbox.check()
     await f.page.locator('#domain').fill('other.example')
+    await f.page.waitForFunction(() => document.querySelector('input[type=checkbox]')?.checked === false)
     assert.equal(await checkbox.isChecked(),false)
     assert.equal(await f.page.locator('button[type=submit]').isDisabled(),true)
   } finally { await f.context.close() }

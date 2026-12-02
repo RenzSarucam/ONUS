@@ -104,6 +104,8 @@ def generate_pdf(scan, analysis: dict, store_in_db: bool = True) -> bytes:
     }
 
     is_quick = getattr(scan, 'scan_type', 'full') == 'quick'
+    from analysis.report_integrity import coverage_limited
+    assessment_limited = bool(is_quick or coverage_limited(analysis.get('module_execution', [])))
     context = {
         'report_id':       str(scan.id),
         'prepared_by':     settings.REPORT_PREPARED_BY.strip(),
@@ -114,6 +116,7 @@ def generate_pdf(scan, analysis: dict, store_in_db: bool = True) -> bytes:
         'domain':          scan.domain,
         'scan_date':       f"{scan_date.day} {scan_date:%B %Y, %H:%M %Z}",
         'risk_score':      risk_score,
+        'assessment_limited': assessment_limited,
         # Assessment type + scope disclaimer. A Quick Assessment must never read
         # as a complete VAPT, and absence of passive findings is not proof the
         # target is secure.

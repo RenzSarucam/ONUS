@@ -205,9 +205,18 @@ def evidence_checks(persisted, findings, selected, stats, *, authenticated=False
                 'tool_statuses': [{k: run[k] for k in ('tool', 'status', 'returncode') if k in run} for run in runs],
                 'scanner_errors': coverage.get('scanner_errors', [])})
     families = {finding.get('type') for finding in findings.get('findings', [])}
-    for family in ('missing_csp', 'server_version_exposed', 'cookie_missing_httponly'):
+    for family in ('missing_csp', 'server_version_exposed'):
         if family not in families:
             errors.append('Expected fixture header finding missing: ' + family)
+    if 'headers' in selected:
+        # The target intentionally emits fixture_observation=public. Its
+        # missing HttpOnly attribute is inventory; no session purpose is known.
+        observations = [finding for finding in findings.get('findings', [])
+            if finding.get('type') == 'cookie_httponly_review'
+            and (finding.get('details') or {}).get('cookie_context', {}).get('name') == 'fixture_observation']
+        if not observations or any(finding.get('severity') != 'Informational'
+                                  or finding.get('cvss_score') != 0 for finding in observations):
+            errors.append('Expected unscored public fixture cookie observation missing or incorrectly scored')
     if 'owasp' in selected:
         for family in ('sqli_error_based', 'path_traversal', 'open_redirect'):
             if family not in families:

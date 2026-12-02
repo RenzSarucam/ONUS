@@ -1,4 +1,4 @@
-# ONUS current status — 1 December 2026
+# ONUS current status — 2 December 2026
 
 **Owner clarification:** restore original open-source ONUS functionality while
 retaining the current visual design. The Git HEAD increment below is not the
@@ -11,29 +11,41 @@ The original scanner runtime is now active at `http://127.0.0.1:23000`.
 API, worker, frontend and local AI are healthy; the API exposes the original execution
 profile and all eight modules. The current visual design is retained.
 
-The exact release passed authenticated HTTPS Full scanning with real native
-tools, JSON login, cancellation cleanup, browser login and matching browser/API
-PDF download, with actual local AI. Evidence:
-`.tmp/onus-speed-structured-full-20261201/summary.json`.
-The fresh offline suite passed 855 tests and 32 subtests, with 25 skips.
+The report accuracy release is deployed. HSTS applicability, CSRF/unknown-cookie
+purpose, SameSite parsing, CSP script-policy interpretation, crawler coverage
+claims and endpoint/service inventory descriptions are corrected. Header findings
+retain their actual response URL/status and full bounded header context. Inventory
+observations receive no CVSS/OWASP vulnerability rating. The primary summary is
+built from recorded evidence and coverage; AI still explains the three highest
+priority AI-routed findings. Unknown/partial coverage is labelled explicitly,
+and the score describes observed findings rather than overall application safety.
 
-AI report writing is restored and verified inside the deployed worker. The owner
-selected faster local reports: Qwen2.5 3B writes the summary and explanations for
-the three highest-priority AI-routed findings. All scanner findings and scores
-remain; other findings retain existing remediation. Original7B is retained.
-AI uses a private CPU service with read-only weights, no host port and automatic
-model unloading. CPU generation takes minutes and varies with host load.
+Validation:870backend/helper tests and32subtests passed,25skipped;32frontend
+tests and TypeScript passed. Genuine authenticated HTTPS Full execution completed
+all8modules/native tools, JSON login, cancellation cleanup, realAI, browser login
+and matching browser/API PDF download. Its original execution summary remains
+failed solely on a stale public-cookie fixture expectation. Saved execution
+evidence was accepted after correcting that fixture contract, preserving the
+original failed summary separately;12focusedharness tests pass. Evidence:
+`.tmp/onus-accuracy-reviewed-full-20261202/summary.json`.
 
-Cutover used a private database/config backup, proved the actual dump restored
-correctly in isolated PostgreSQL, and applied additive migration `c35bd8902e61`.
-All historical data hashes, including PDFs, were preserved: 1 account, 11 scans,
-6 reports. No owner target was scanned or retried. Startup source verification
-and the current-worker legacy broker checks pass.
+AI writing also passed an actual probe inside the deployed worker, including
+PDF text verification and unchanged deterministic numeric fields. Qwen2.5:3B,
+three-finding cutoff,4GiB/4CPUs/private CPU service/read-only weights/no hostport
+and automatic unloading remain. Original7B retained. CPU inference varies with
+host load; candidate probe126.6s, deployed probe234.65s.
+
+Cutover used a private database/config backup with actual isolated restore proof.
+Migration head remains `c35bd8902e61`. All8historical table/PDF hashes were
+preserved:1account,12scans,6reports. Uploaded ROP PDF unchanged. No owner target
+was scanned or retried. Startup/source/broker/HTTP/timer checks pass.
 
 Backend/worker image:
-`sha256:31401c6948abe4be21ea3999bba8adf56d8bc27f54cc4f77900771f1fcb29c90`.
+`sha256:e4203538ac92b9517d0940070edd86759271dcb9e0cac4aec572b5a834072de9`.
 Frontend image:
-`sha256:83796c7c6c8f7115645be01dffcafe742a54cda180e8748e6f0744dd6d5ce547`.
+`sha256:a05b8b6143c3a94fc7d0d6c5322416961dc9f78ff40b4ced4f143a5f93b4521e`.
+Final live proof: `.tmp/onus-accuracy-final-verification.json`.
+Existing historical reports retain their original content; new scans use the fixes.
 
 Controlled fixtures demonstrate these execution paths; they do not establish
 public DNS/WHOIS/subdomain coverage or real CVE exploitation. See the current
@@ -45,7 +57,7 @@ controlled latency benchmark was1.58x faster with the same21requests; real-targe
 overall speedup has not been measured. Completed elapsed time now uses the stored
 finish timestamp. Constrained local AI output avoids the observed malformed
 response retry on the saved workload. Final live verification passed:
-`.tmp/onus-speed-final-verification.json`.
+`.tmp/onus-accuracy-final-verification.json`.
 
 ## Historical bounded-profile work
 
