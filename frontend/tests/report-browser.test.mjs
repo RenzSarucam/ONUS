@@ -77,9 +77,15 @@ test('partial zero report displays coverage without invented Recon graph',async(
  try{await page.getByRole('heading',{name:'Assessment coverage'}).waitFor();assert.match(await page.locator('main').innerText(),/recon: skipped/);assert.match(await page.locator('main').innerText(),/host discovery/);assert.match(await page.locator('main').innerText(),/nikto: timeout/);assert.match(await page.locator('main').innerText(),/Requests: 6 \/ 20/);assert.equal(await page.getByText('Recon / Topology',{exact:true}).count(),0)}finally{await context.close()}
 })
 
-test('severity summary counts recorded findings and avoids an empty chart',async()=>{
- const {context,page}=await fixture('/report',pathname=>pathname.endsWith('/findings')?{findings:[{title:'Observed header gap',module:'headers',severity:'Medium',evidence:'Synthetic observation'}],executive_summary:'Review recorded evidence',risk_score:18}:{domain:'fixture.example',status:'complete'})
- try{const summary=page.getByRole('region',{name:'Finding severity summary'});await summary.waitFor();assert.match(await summary.innerText(),/1 recorded finding/);assert.match(await summary.innerText(),/Medium\s+1/);assert.equal(await page.getByText('Severity distribution',{exact:true}).count(),0)}finally{await context.close()}
+test('severity summary counts recorded findings after a delayed response and avoids an empty chart',async()=>{
+ const {context,page}=await fixture('/report',async pathname=>{
+  if(pathname.endsWith('/findings')){
+   await new Promise(resolve=>setTimeout(resolve,300))
+   return {findings:[{title:'Observed header gap',module:'headers',severity:'Medium',evidence:'Synthetic observation'}],executive_summary:'Review recorded evidence',risk_score:18}
+  }
+  return {domain:'fixture.example',status:'complete'}
+ })
+ try{const summary=page.getByRole('region',{name:'Finding severity summary'});await summary.getByText('1 recorded finding',{exact:true}).waitFor();assert.match(await summary.innerText(),/1 recorded finding/);assert.match(await summary.innerText(),/Medium\s+1/);assert.equal(await page.getByText('Severity distribution',{exact:true}).count(),0)}finally{await context.close()}
 })
 
 test('finding expansion keeps complete evidence, structured sources, and remediation lines',async()=>{

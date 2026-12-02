@@ -12,6 +12,30 @@ instruction is to keep this memory ready so typing `continue` resumes the work.
 
 ## Current task and stopping point
 
+### Frontend CI timing fix (2 December; local, not pushed)
+
+Owner supplied failed GitHub push check for commit1e5b21a. Read authenticated
+GitHub metadata/logs using existing Git credentials without printing credentials
+or changing remote state. Push run46799094591 failed only the browser test
+`changing the confirmed target requires another confirmation`, immediate
+isChecked() returnedtrue before React's domain-change effect cleared consent.
+Same revision's PR run46799188653 passed. User pasted identical failure log.
+Added a condition-based wait for the original checkbox to become unchecked;
+both existing unchecked and disabled-submit assertions remain mandatory.
+Also fixed the already observed severity-summary race: delayed fixture findings
+response300ms reproduces original Loading-state failure, then wait for the
+actual recorded-finding count before asserting contents. No production changes.
+
+Verification:32frontend tests and3offline browser tests passed; TypeScript
+passed. All3focused timing regression repeat runs passed; results
+`.tmp/onus-ci-race-repeat-*.log`. Exact GitHub log retained locally in
+`.tmp/onus-ci-frontend-failed.log`; summary red/green reproduction logs retained.
+No commit/push/remote rerun/deployment performed. GitHub remains unchanged until
+the patch is published. Running accuracy-release images/data are unchanged.
+Working frontend test hashes now differ from accepted build provenance; a later
+accepted-source/frontend cutover should incorporate these tests rather than
+altering the old accepted manifest to conceal the difference.
+
 ### Report accuracy release COMPLETE (2 December 2026; authoritative)
 
 User asked "can you fix it?" after the ROP report review. Corrections are now
