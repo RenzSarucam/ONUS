@@ -1,6 +1,35 @@
 # ONUS continuation memory
 
-Updated 2 December 2026, Australia/Perth. This is the active handoff.
+Updated 10 December 2026, Australia/Perth. This is the active handoff.
+
+## README and frontend preview (10 December 2026)
+
+User requested a README cleanup and clarified they want a screenshot/preview
+while Docker is unavailable, not a Docker repair. Replaced the contradictory
+historical README with an overview, real UI screenshots, frontend-only startup,
+accurate Compose purposes and dated release evidence. Preserved the previous
+README in `docs/README_HISTORY.md`.
+
+Captured `docs/images/onus-preview.png` and `onus-sign-in.png` from the existing
+frontend using local Edge, without mocked APIs/accounts or a running backend.
+The scan page correctly displays authentication unavailability and disables
+assessment. Existing design/source, accounts, runtime and historical reports
+were unchanged. No target requests, Docker operations or deployment performed.
+
+Local preview uses Node24, installed dependencies and Webpack on
+`http://127.0.0.1:3002`. Turbopack could not resolve the existing local Next
+package layout; `--webpack` worked without config changes. In-app browser tools
+were unavailable, so screenshots used the existing fixture Playwright package
+and Edge. Both pages rendered without browser page errors; images visually
+inspected. Current scanner parity evidence remains the December2 release below,
+not these UI screenshots. Docker availability was reported by the user and was
+not diagnosed or repaired in this task.
+
+Documentation verification: `git diff --check` passed; all9local README links,
+balanced code fences, original README archive equivalence and both1440x1080PNG
+signatures/dimensions passed. Preview was left running on loopback port3002;
+restart with the README command if its session has ended. No application code
+changed, so the full scanner/test suites were not rerun for this docs task.
 
 ## User's intent
 

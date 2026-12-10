@@ -1,99 +1,132 @@
-# ONUS local review candidate
+# ONUS
 
-**Continuation, 26 November 2026:** actual scanner coverage is the current
-priority. The new Nuclei candidate adds independently corroborated Git HEAD
-metadata exposure detection beside CSP. See [current status and remaining
-work](docs/CURRENT_STATUS.md) for candidate verification versus the existing
-local deployment. The dated snapshots below are historical.
+ONUS is a security assessment workspace with an operator dashboard, authorized
+target scanning, evidence-based findings and downloadable PDF reports. It uses
+Next.js and React, FastAPI, Celery, PostgreSQL and Redis. Local AI explains
+findings while numeric scoring stays deterministic.
 
-**Local update, 25 November 2026:** the owner's installation now exposes all eight
-Full scan modules using the bounded contained-tool profile. HTTPS browser
-submission, persisted findings and PDF download passed; existing accounts and
-reports were preserved. Web Scan/OWASP remain partial, and an earlier Nikto
-refusal is disclosed in [the current runtime record](docs/FULL_RUNTIME_2026-11-25.md).
-The historical snapshots below do not describe the latest local activation.
+## Preview
 
-Operator-confirmed scanning is available for an owner's local installation with
-`SCAN_AUTHORIZATION_POLICY=operator_confirmation` on the API and worker. Verified
-operator login and a fresh authorization checkbox remain required. The form
-obtains its requirements from `/api/scan/modules`; this mode needs no application
-registration, developer-approval selection, or domain challenge. Public defaults
-remain `managed`.
+Actual frontend screenshots, captured on **10 December 2026** without a running
+backend. No sample accounts, findings or successful scans were fabricated.
+The authentication warning and disabled assessment button are expected in
+this frontend-only preview.
 
-Each local submission retains the operator, exact canonical HTTP(S) URL, selected
-modules, confirmation time, and a signature bound to that scan ID. URL scheme,
-port, path and query survive submission and worker execution. Intentional LAN
-access requires the exact RFC1918 IPv4 literal; hostname confirmations do not
-grant access to private DNS answers. Loopback, metadata/link-local, multicast and
-other forbidden destinations remain blocked. Network reachability still depends
-on the contained deployment.
+![ONUS assessment page with the backend unavailable](docs/images/onus-preview.png)
 
-All eight bounded modules have local synthetic HTTPS/browser acceptance in the
-25 November runtime record. Broad upstream scanner parity remains unfinished;
-see the [coverage comparison](docs/UPSTREAM_PARITY_RESEARCH_2026-11-25.md).
-The [operator-confirmation verification](docs/operator-confirmed-scanning-verification.md)
-records the earlier policy implementation and its then-current collector limits.
+<details>
+<summary>Sign-in screen</summary>
 
-## Historical remediation source, 20 November 2026
+![ONUS operator sign-in screen](docs/images/onus-sign-in.png)
 
-Security, report accuracy, durable developer approval and frontend fixes are being
-implemented on local `main`. See [Remediation status](docs/REMEDIATION_STATUS.md)
-for current verification and remaining gates. Changes are not deployed or pushed.
-The contained tool broker has source and offline checks, but Docker is currently
-unavailable; Nuclei, FFUF and Web Scan remain disabled without accepted runtime
-manifests. Earlier runtime snapshots below are historical evidence only.
+</details>
 
+## View the interface without Docker
 
-This clean-history candidate contains the operator dashboard, authenticated API, database migrations, guarded collectors, deterministic scoring and downloadable PDF reports. All eight module IDs remain registered. The default target registry is empty. Execution requires exact current authorization and independent module gates.
+Use Node.js 24 and npm. From the repository root:
 
+```powershell
+cd frontend
+npm ci
+npm run dev -- --webpack --hostname 127.0.0.1
+```
 
+If dependencies are already installed, skip `npm ci`. Open
+[ONUS preview](http://127.0.0.1:3002) or the
+[sign-in screen](http://127.0.0.1:3002/sign-in). Stop with `Ctrl+C`.
+The explicit Webpack option supports local dependency layouts that Turbopack
+cannot resolve.
 
+This starts the interface only. Login, scan execution, history and report
+downloads need the backend and its services. Without them, the frontend shows
+service-unavailable messages. A visible page does not establish scanner health.
 
-## Historical functionality, 19 November 2026
+The frontend proxies `/api/*` to `http://localhost:8000` by default. To use an
+existing backend, set its address before starting the frontend:
 
-Windows loopback login, real local Mailpit OTP, session revocation, native PostgreSQL findings and browser PDF download have passed. Headers and shared-response Technology Fingerprint executed in Quick and Full lab jobs. Fixture-only TLS completed a verified pinned handshake and passed live timeout, cancellation and retry/recovery tests. Full-lab Recon performs approved DNS/robots observations, and OWASP performs five bounded indicator checks with an explicit partial result. These profiles remain synthetic-lab opt-ins.
+```powershell
+$env:NEXT_INTERNAL_API_URL = 'http://127.0.0.1:8000'
+npm run dev -- --webpack --hostname 127.0.0.1
+```
 
-The Full trial stored seven findings, risk score 3, and a six-page PDF. Nuclei, FFUF and Web Scan remain disabled while kernel-level tool isolation is implemented. Recon is not a port/subdomain enumerator and OWASP does not claim full Top 10 coverage. The complete eight-scanner goal remains unfinished.
+## Scanner capabilities and recorded status
 
-Latest host regression: **470 passed, 0 failed, 8 skipped**, plus 32 passing subtests. Earlier Linux image regression: 421 passed/7 skipped. Earlier native integration: 7 passed with seven tables/three reports restored. Runs overlap. New dormant tool-capability code is source-only, not in the running candidate. Full results, failed attempts, per-module limits, runtime state and rollback are in [Controlled local acceptance](docs/CONTROLLED_LOCAL_ACCEPTANCE.md).
+The latest recorded local release is **2 December 2026**. Its accepted original
+execution profile ran all eight modules in a controlled Full assessment,
+including authenticated testing and PDF delivery. This describes the accepted
+deployment at that time; it is not a live health check today.
 
-Further builds and service creation are held for storage review, with about 5.1 GiB free on C: at the latest snapshot. Existing operational data and containers remain untouched. No new GitHub publication occurred. This candidate is ready for its stated local lab workflows, with internal/public deployment blocked.
+| Module | Original execution profile |
+| --- | --- |
+| Recon | Network/service discovery, DNS and reconnaissance tools |
+| Web Scan | ZAP, Katana and Nikto scanning |
+| SSL/TLS | Protocol, cipher and certificate checks using testssl and sslscan |
+| Security Headers | Response-specific header and cookie checks |
+| OWASP | Same-origin crawling and original test families, including authenticated checks |
+| Technology Fingerprint | WhatWeb, WAFW00F and version analysis |
+| Nuclei | Packaged templates and normalized scanner findings |
+| Enumeration | FFUF, wordlists and sensitive-path checks |
 
-## Earlier implementation and acceptance snapshots
+Actual execution depends on accepted images, assets, authorization, the broker
+and target applicability. Controlled fixtures do not prove every real target
+or upstream capability. HTTP targets have no TLS session; failed, partial,
+skipped and unknown coverage remain visible in results.
 
-The following entries preserve prior evidence and are superseded by the current status above.
+The accuracy release corrected header applicability, cookie purpose, CSP
+interpretation and inventory claims. Reports distinguish observed scores from
+overall application safety. Historical reports retain their original content.
 
-## Windows loopback acceptance
+See [current status](docs/CURRENT_STATUS.md),
+[continuation and deployment evidence](docs/CONTINUE_ONUS.md) and
+[original runtime assets](docs/original-runtime-assets.md).
 
-The acceptance Compose profile uses a non-root fixed-upstream ingress for 127.0.0.1 ports 23000 and 23025. Frontend and Mailpit retain internal-only memberships. The original five networks remain internal, with one added edge network used exclusively by ingress. Worker, lab, database and broker have no membership on edge. Candidate totals are nine containers including migration, six networks, 4224 MiB configured RAM, 7.5 CPU quota units and 960 PIDs.
+## Docker and the full application
 
-Windows Edge passed actual signup, Mailpit OTP, password login, logout/revocation, a scoped Juice Shop Quick job and report PDF download. Current full host regression has 321 passes and six service skips. Fresh native integration passed six tests and restored seven tables/two reports. The Quick trial stored five header findings and risk score 3, with TLS/Technology correctly skipped. These runs overlap and counts must remain separate.
+The default `compose.yaml` runs **offline backend tests only**.
+`docker compose up` in this checkout does not launch the ONUS dashboard.
 
-The Technology Fingerprint collector candidate has positive fixture tests for one guarded request, bounded headers, redirect/error denial and authorization rechecks. Its worker gate remains disabled. SSL/TLS and Technology imported evidence remain separately labelled. All seven live restricted collectors still need independent acceptance. The eight-scanner objective remains incomplete.
+| Configuration | Purpose |
+| --- | --- |
+| `compose.yaml` | Isolated offline backend checks |
+| `compose.acceptance.yaml` | Controlled local acceptance and lab services |
+| `compose.production.yaml` | Production candidate with explicit images and protected configuration |
+| `.env.example` | Template; contains no working deployment credentials |
 
-Use scripts/verify_acceptance_runtime.py and scripts/fixtures/browser-login.mjs --approved-disposable-login, optionally followed by --approved-lab-quick for the operator-approved local trial. The optional trial requires an unexpired local lab registry, a fresh synthetic allowlisted account and a private ONUS_ACCEPTANCE_EVIDENCE_DIR. Preserve the acceptance session and PostgreSQL volume. Check queue work before project-specific stop/recreation. The source changes reuse existing verified images for ingress, with its script mounted as a read-only Compose config.
+The existing owner installation was recorded at `http://127.0.0.1:23000`.
+Its accepted configuration and data are separate from this public checkout.
+Recover it with its existing deployment configuration and preserve its database
+volumes.
 
-## Approved candidate build and test status, 19 November 2026
+If Docker Desktop is unavailable, use the frontend preview above. For
+read-only Docker diagnostics in PowerShell:
 
-API/worker and frontend images built at source 0df5564 after fixing TSX encoding. Native PostgreSQL/Redis/Celery tests passed all six cases, including concurrent imports and backup/restore. Current full host tests passed 316 with six service skips. Built API image tests passed 300 with six skips. Five browser fixtures passed. Counts overlap.
+```powershell
+docker version
+docker context show
+docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+```
 
-A disposable isolated Quick lab job completed using the Headers collector, saved five findings, and returned its PDF. TLS and Technology stayed skipped. The other five scanners remain restricted. This is an incomplete eight-module implementation.
+A missing Server section or daemon connection error means the CLI cannot reach
+the Docker engine. Once Docker Desktop's Linux engine is running, inspect the
+existing ONUS services and their health. Full scanning also needs the accepted
+host broker.
 
-The actual Windows browser runner failed because the configured internal networks had empty effective host bindings. Startup verification now detects this. Internal frontend-to-Mailpit authentication passed, with the host-browser flow still failed. No unrestricted ingress/egress workaround was enabled. Candidate services were stopped after checking idle task counts, preserving their fresh synthetic volume.
+See [production setup](docs/PRODUCTION.md),
+[controlled local acceptance](docs/CONTROLLED_LOCAL_ACCEPTANCE.md) and
+[tool runtime](docs/TOOL_RUNTIME.md). Older guides contain historical gates;
+use the latest continuation checkpoint for the owner installation.
 
-Publication remains on hold pending the release gates. Existing operator approval covers the previously scoped builds, disposable integration and lab trials. The detailed private handoff records actual image identities, evidence, operational status, resource changes and retained volume. Existing operational data and services were preserved.
+## Development checks
 
-## Current implementation and acceptance limits
+Frontend checks, from `frontend/` after installing dependencies:
 
-The current reporting pipeline redacts recognized credential/email patterns in copied PDF content and shows report identity and assessment limitations. Review exported PDFs for other private application data before sharing.
+```powershell
+node --test tests/scan-target.test.mjs tests/report-ux.test.mjs
+npm run typecheck
+npm run build -- --webpack
+```
 
-Security Headers has a guarded live handler. SSL/TLS and Technology Fingerprint produce imported-evidence supplements and have successful offline fixtures. Recon, OWASP, Nuclei, FFUF and Web Scan have registration and execution gates with positive execution pending. All eight require authorized lab acceptance before the complete platform objective can be claimed.
-
-Latest regression selection has 315 pytest passes, six service-dependent skips, and five browser/form test passes. Native PostgreSQL concurrency, restore and real Mailpit login remain pending. See docs/CONTROLLED_LOCAL_ACCEPTANCE.md for image acquisition, build, startup and rollback commands. Image pulls/builds, disposable services and lab traffic require operator approval. No new GitHub publication is authorized.
-
-## Run the backend checks
-
-From the project root, generate short-lived fixture values in PowerShell. The Compose service has no network or host ports. Building the image requires dependency access and sufficient Docker storage.
+Offline backend checks, from the repository root with Docker available:
 
 ```powershell
 $env:SECRET_KEY = [guid]::NewGuid().ToString('N')
@@ -103,19 +136,23 @@ docker compose -f compose.yaml build offline-tests
 docker compose -f compose.yaml run --rm offline-tests
 ```
 
-The offline suite skips the three disposable service tests. After building the offline image, make the PostgreSQL 16 Alpine and Redis 7 Alpine images available locally and run `python scripts/test_postgres.py`. It runs migrations, starts a non-root worker, exercises the application against fresh database and broker instances and cleans up only the containers it created. No operational credentials, published ports or existing volumes are required.
+Building requires dependency access and sufficient storage. Service-dependent
+tests need separate disposable fixtures; offline checks alone do not establish
+full application acceptance.
 
-## Run the frontend checks
+## Project layout
 
-Use Node 24 in the frontend directory. The dashboard uses local font fallbacks and renders rule-based analysis provenance.
-
-```shell
-npm ci
-node --test tests/scan-target.test.mjs
-npm run typecheck
-npm run build -- --webpack
+```text
+frontend/                  Next.js operator interface
+backend/                   API, workers, scoring and report generation
+backend/restored_scanners/ Original scanner integrations
+scripts/                   Verification, fixtures and local runtime helpers
+docs/                      Status, deployment records and supporting evidence
 ```
 
-## Architecture and acceptance
+Scan only targets you own or are authorized to assess. Local
+`operator_confirmation` mode requires a fresh confirmation for the exact target;
+the default `managed` policy retains its approval requirements.
 
-The dashboard calls the FastAPI API through a same-origin proxy. PostgreSQL holds user, scan and report rows. The worker rechecks scope from the database and reads the target registry at admission. The enabled transport pins DNS results and verifies the original TLS name. Incomplete coverage is recorded in module outcomes. Report generation runs locally. The included Compose file runs offline tests only. No deployment profile has live acceptance. See [controlled local acceptance](docs/CONTROLLED_LOCAL_ACCEPTANCE.md) for the operator gates and rollback procedure.
+Earlier README checkpoints are preserved in
+[README history](docs/README_HISTORY.md). They describe historical stages.
